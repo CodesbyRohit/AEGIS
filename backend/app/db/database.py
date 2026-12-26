@@ -1,0 +1,157 @@
+"""Async SQLite database lifecycle and schema initialization."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import aiosqlite
+
+SCHEMA_SQL = """
+PRAGMA foreign_keys = ON;
+PRAGMA journal_mode = WAL;
+PRAGMA busy_timeout = 5000;
+
+CREATE TABLE IF NOT EXISTS scans (
+    scan_id TEXT PRIMARY KEY,
+    mode TEXT NOT NULL DEFAULT 'real' CHECK (mode IN ('real')),
+    repo_url TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    repo TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (
+        status IN ('queued', 'ingesting', 'ingested', 'analyzing', 'completed', 'partially_completed', 'failed')
+    ),
+    commit_sha TEXT,
+    default_branch TEXT,
+    file_count INTEGER,
+    total_bytes INTEGER,
+    git_dir_bytes INTEGER,
+    languages_json TEXT NOT NULL DEFAULT '[]',
+    skipped_submodules_json TEXT NOT NULL DEFAULT '[]',
+    cleanup_succeeded INTEGER,
+    ingestion_duration_ms INTEGER,
+    error_code TEXT,
+    error_message TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    ingested_at TEXT,
+    completed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS agent_runs (
+    scan_id TEXT NOT NULL,
+    agent TEXT NOT NULL CHECK (
+        agent IN ('security', 'functional_qa', 'code_quality', 'dependency')
+    ),
+    display_name TEXT NOT NULL,
+    implemented INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL CHECK (
+        state IN ('pending', 'running', 'completed', 'partially_completed', 'failed', 'skipped')
+    ),
+    summary TEXT NOT NULL,
+    findings_count INTEGER NOT NULL DEFAULT 0,
+    checks_executed INTEGER NOT NULL DEFAULT 0,
+    checks_passed INTEGER NOT NULL DEFAULT 0,
+    error_code TEXT,
+    error_message TEXT,
+    started_at TEXT,
+    completed_at TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (scan_id, agent),
+    FOREIGN KEY (scan_id) REFERENCES scans(scan_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS findings (
+    finding_id TEXT PRIMARY KEY,
+    scan_id TEXT NOT NULL,
+    agent TEXT NOT NULL CHECK (
+        agent IN ('security', 'functional_qa', 'code_quality', 'dependency')
+    ),
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    severity TEXT NOT NULL CHECK (
+        severity IN ('critical', 'high', 'medium', 'low', 'info')
+    ),
+    confidence TEXT NOT NULL CHECK (
+        confidence IN ('high', 'medium', 'low')
+    ),
+    file_path TEXT NOT NULL,
+    line_start INTEGER NOT NULL CHECK (line_start >= 1),
+    line_end INTEGER NOT NULL CHECK (line_end >= line_start),
+    evidence TEXT NOT NULL,
+    detection_tool TEXT NOT NULL,
+    rule_id TEXT NOT NULL,
+    owasp_category TEXT,
+    mitre_attack_json TEXT,
+    business_impact TEXT NOT NULL,
+    recommended_remediation_json TEXT NOT NULL,
+    verification_status TEXT NOT NULL CHECK (
+        verification_status IN ('unverified', 'verified', 'false_positive', 'fixed', 'accepted_risk')
+    ),
+    detected_at TEXT NOT NULL,
+    FOREIGN KEY (scan_id) REFERENCES scans(scan_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_findings_scan_id ON findings(scan_id);
+CREATE INDEX IF NOT EXISTS idx_findings_severity ON findings(scan_id, severity);
+
+CREATE TABLE IF NOT EXISTS scan_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    scan_id TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    level TEXT NOT NULL CHECK (level IN ('info', 'warning', 'error')),
+    agent TEXT,
+    message TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (scan_id) REFERENCES scans(scan_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_scan_events_scan_seq ON scan_events(scan_id, seq);
+"""
+
+
+class Database:
+    """Thin async SQLite wrapper with serialized write lock and schema creation."""
+
+    def __init__(self, database_path: str) -> None:
+        self._database_path = database_path
+        self._conn: aiosqlite.Connection | None = None
+        self._write_lock = asyncio.Lock()
+
+    @property
+    def connection(self) -> aiosqlite.Connection:
+        if self._conn is None:
+            raise RuntimeError("Database has not been initialized. Call connect() first.")
+        return self._conn
+
+    @property
+    def write_lock(self) -> asyncio.Lock:
+        return self._write_lock
+
+    async def connect(self) -> None:
+        if self._conn is not None:
+            return
+        if self._database_path != ":memory:":
+            Path(self._database_path).expanduser().resolve().parent.mkdir(
+                parents=True, exist_ok=True
+            )
+        conn = await aiosqlite.connect(self._database_path)
+        conn.row_factory = aiosqlite.Row
+        await conn.execute("PRAGMA foreign_keys = ON;")
+        await conn.executescript(SCHEMA_SQL)
+        await conn.commit()
+        self._conn = conn
+
+    async def ping(self) -> bool:
+        try:
+            async with self.connection.execute("SELECT 1") as cursor:
+                row = await cursor.fetchone()
+            return row is not None and row[0] == 1
+        except Exception:
+            return False
+
+    async def close(self) -> None:
+        if self._conn is not None:
+            await self._conn.close()
+            self._conn = None
