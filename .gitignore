@@ -38,3 +38,7 @@ backend/data/
 *.db
 *.db-shm
 *.db-wal
+.coverage
+coverage.xml
+pytest-junit.xml
+*-audit-report.json
