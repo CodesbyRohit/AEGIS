@@ -7,14 +7,17 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ..agents.models import AgentExecutionState, AgentRunRecord
+from ..analyzers.models import AnalyzerExecutionRecord
 from ..findings.models import (
     AgentName,
     Confidence,
     Finding,
+    FindingNature,
     LineRange,
     MitreAttackMapping,
     RecommendedRemediation,
     Severity,
+    ToolProvenance,
     VerificationStatus,
 )
 from ..ingestion.models import IngestionResult, LanguageStat
@@ -209,14 +212,21 @@ class AgentRunRepository:
                 INSERT INTO agent_runs (
                     scan_id, agent, display_name, implemented, state, summary,
                     findings_count, checks_executed, checks_passed,
+                    supported_languages_json, unsupported_languages_json,
+                    analyzer_executions_json, warnings_json,
                     error_code, error_message, started_at, completed_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(scan_id, agent) DO UPDATE SET
+                    implemented = excluded.implemented,
                     state = excluded.state,
                     summary = excluded.summary,
                     findings_count = excluded.findings_count,
                     checks_executed = excluded.checks_executed,
                     checks_passed = excluded.checks_passed,
+                    supported_languages_json = excluded.supported_languages_json,
+                    unsupported_languages_json = excluded.unsupported_languages_json,
+                    analyzer_executions_json = excluded.analyzer_executions_json,
+                    warnings_json = excluded.warnings_json,
                     error_code = excluded.error_code,
                     error_message = excluded.error_message,
                     started_at = COALESCE(excluded.started_at, agent_runs.started_at),
@@ -233,6 +243,10 @@ class AgentRunRepository:
                     record.findings_count,
                     record.checks_executed,
                     record.checks_passed,
+                    json.dumps(record.supported_languages),
+                    json.dumps(record.unsupported_languages),
+                    json.dumps([a.model_dump() for a in record.analyzer_executions]),
+                    json.dumps(record.warnings),
                     record.error_code,
                     record.error_message,
                     record.started_at.isoformat() if record.started_at else None,
@@ -259,6 +273,13 @@ class AgentRunRepository:
                 findings_count=row["findings_count"],
                 checks_executed=row["checks_executed"],
                 checks_passed=row["checks_passed"],
+                supported_languages=json.loads(row["supported_languages_json"] or "[]"),
+                unsupported_languages=json.loads(row["unsupported_languages_json"] or "[]"),
+                analyzer_executions=[
+                    AnalyzerExecutionRecord.model_validate(item)
+                    for item in json.loads(row["analyzer_executions_json"] or "[]")
+                ],
+                warnings=json.loads(row["warnings_json"] or "[]"),
                 error_code=row["error_code"],
                 error_message=row["error_message"],
                 started_at=_parse_iso(row["started_at"]),
@@ -281,11 +302,12 @@ class FindingRepository:
                 """
                 INSERT INTO findings (
                     finding_id, scan_id, agent, title, description,
-                    severity, confidence, file_path, line_start, line_end,
-                    evidence, detection_tool, rule_id, owasp_category,
-                    mitre_attack_json, business_impact,
+                    severity, confidence, finding_nature, file_path, line_start, line_end,
+                    evidence, evidence_verified, detection_tool, detection_tool_version,
+                    rule_id, fingerprint, provenance_json, cwe_id, owasp_category,
+                    mitre_attack_json, classification_references_json, business_impact,
                     recommended_remediation_json, verification_status, detected_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -296,14 +318,21 @@ class FindingRepository:
                         f.description,
                         f.severity.value,
                         f.confidence.value,
+                        f.finding_nature.value,
                         f.file_path,
                         f.line_range.start,
                         f.line_range.end,
                         f.evidence,
+                        1 if f.evidence_verified else 0,
                         f.detection_tool,
+                        f.detection_tool_version,
                         f.rule_id,
+                        f.fingerprint,
+                        json.dumps([p.model_dump() for p in f.provenance]),
+                        f.cwe_id,
                         f.owasp_category,
                         f.mitre_attack.model_dump_json() if f.mitre_attack else None,
+                        json.dumps(f.classification_references),
                         f.business_impact,
                         f.recommended_remediation.model_dump_json(),
                         f.verification_status.value,
@@ -343,16 +372,28 @@ class FindingRepository:
                 description=row["description"],
                 severity=Severity(row["severity"]),
                 confidence=Confidence(row["confidence"]),
+                finding_nature=FindingNature(row["finding_nature"]),
                 file_path=row["file_path"],
                 line_range=LineRange(start=row["line_start"], end=row["line_end"]),
                 evidence=row["evidence"],
+                evidence_verified=bool(row["evidence_verified"]),
                 detection_tool=row["detection_tool"],
+                detection_tool_version=row["detection_tool_version"],
                 rule_id=row["rule_id"],
+                fingerprint=row["fingerprint"],
+                provenance=[
+                    ToolProvenance.model_validate(item)
+                    for item in json.loads(row["provenance_json"] or "[]")
+                ],
+                cwe_id=row["cwe_id"],
                 owasp_category=row["owasp_category"],
                 mitre_attack=(
                     MitreAttackMapping.model_validate_json(row["mitre_attack_json"])
                     if row["mitre_attack_json"]
                     else None
+                ),
+                classification_references=json.loads(
+                    row["classification_references_json"] or "[]"
                 ),
                 business_impact=row["business_impact"],
                 recommended_remediation=RecommendedRemediation.model_validate_json(

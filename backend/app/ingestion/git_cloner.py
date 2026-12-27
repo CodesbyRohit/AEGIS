@@ -9,8 +9,8 @@ import re
 import threading
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from ..config import Settings
 from ..workspace.manager import ScanWorkspace, WorkspaceManager, remove_directory_safely
 from .language_detector import detect_languages
 from .models import IngestionError, IngestionErrorCode, IngestionResult, ValidatedRepoUrl
@@ -22,6 +22,9 @@ from .safety import (
     verify_checked_out_workspace,
 )
 from .url_validator import validate_github_repo_url
+
+if TYPE_CHECKING:
+    from ..config import Settings
 
 logger = logging.getLogger("aegis.ingestion.git_cloner")
 

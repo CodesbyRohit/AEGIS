@@ -2,7 +2,7 @@
 
 Honesty invariants:
 - `evidence`, `detection_tool`, and `rule_id` must be non-empty strings.
-- `owasp_category` and `mitre_attack` are strictly optional and must not be fabricated.
+- `cwe_id`, `owasp_category`, and `mitre_attack` are strictly optional and never fabricated.
 - `recommended_remediation.auto_applied` is always `False` (AEGIS never edits target repos).
 """
 
@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 _MITRE_ID_RE = re.compile(r"^T\d{4}(?:\.\d{3})?$")
 _OWASP_RE = re.compile(r"^A(?:0[1-9]|10):\d{4}\s*[-–]\s*.+$")
+_CWE_RE = re.compile(r"^CWE-\d{1,5}$")
 
 
 class AgentName(str, Enum):
@@ -40,12 +41,28 @@ class Confidence(str, Enum):
     LOW = "low"
 
 
+class FindingNature(str, Enum):
+    CONFIRMED = "confirmed"
+    POTENTIAL = "potential"
+    INFORMATIONAL = "informational"
+
+
 class VerificationStatus(str, Enum):
     UNVERIFIED = "unverified"
     VERIFIED = "verified"
     FALSE_POSITIVE = "false_positive"
     FIXED = "fixed"
     ACCEPTED_RISK = "accepted_risk"
+
+
+class ToolProvenance(BaseModel):
+    """Original detector identity preserved across deterministic deduplication."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    tool: str = Field(min_length=1, max_length=128)
+    version: str = Field(min_length=1, max_length=64)
+    rule_id: str = Field(min_length=1, max_length=200)
 
 
 class LineRange(BaseModel):
@@ -106,13 +123,20 @@ class Finding(BaseModel):
     description: str = Field(min_length=5, max_length=4000)
     severity: Severity
     confidence: Confidence
+    finding_nature: FindingNature = FindingNature.POTENTIAL
     file_path: str = Field(min_length=1, max_length=1024)
     line_range: LineRange
     evidence: str = Field(min_length=1, max_length=16_000)
+    evidence_verified: bool = False
     detection_tool: str = Field(min_length=1, max_length=128)
+    detection_tool_version: str = Field(default="unknown", min_length=1, max_length=64)
     rule_id: str = Field(min_length=1, max_length=200)
+    fingerprint: str | None = Field(default=None, max_length=64)
+    provenance: list[ToolProvenance] = Field(default_factory=list)
+    cwe_id: str | None = Field(default=None, max_length=20)
     owasp_category: str | None = Field(default=None, max_length=200)
     mitre_attack: MitreAttackMapping | None = None
+    classification_references: list[str] = Field(default_factory=list)
     business_impact: str = Field(min_length=5, max_length=2000)
     recommended_remediation: RecommendedRemediation
     verification_status: VerificationStatus = VerificationStatus.UNVERIFIED
@@ -132,6 +156,18 @@ class Finding(BaseModel):
         cleaned = value.strip()
         if not cleaned or cleaned.startswith("/") or "\\" in cleaned or ".." in cleaned.split("/"):
             raise ValueError("file_path must be a safe, relative POSIX path.")
+        return cleaned
+
+    @field_validator("cwe_id")
+    @classmethod
+    def validate_cwe_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip().upper()
+        if not cleaned:
+            return None
+        if not _CWE_RE.match(cleaned):
+            raise ValueError(f"Invalid CWE identifier '{value}'. Expected format 'CWE-89'.")
         return cleaned
 
     @field_validator("owasp_category")

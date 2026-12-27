@@ -25,13 +25,13 @@ class AgentRegistry:
 
 
 def build_default_m2_registry() -> AgentRegistry:
-    """Return the M2 contract-only registry (all 4 agents declared, none fabricated)."""
+    """Return contract-only registry (all 4 agents declared, none implemented)."""
     return AgentRegistry(
         [
             UnimplementedM2Agent(
                 AgentName.SECURITY,
                 "Security Agent",
-                "Static security scanning, secrets detection, and verified OWASP/MITRE mapping (planned for M3).",
+                "Static security scanning, secrets detection, and verified CWE/OWASP/MITRE mapping.",
             ),
             UnimplementedM2Agent(
                 AgentName.FUNCTIONAL_QA,
@@ -41,12 +41,19 @@ def build_default_m2_registry() -> AgentRegistry:
             UnimplementedM2Agent(
                 AgentName.CODE_QUALITY,
                 "Code Quality Agent",
-                "Maintainability, complexity, duplication, and type-safety analysis (planned for M3).",
+                "Maintainability, complexity, duplication, and type-safety analysis (planned for M3-B+).",
             ),
             UnimplementedM2Agent(
                 AgentName.DEPENDENCY,
                 "Dependency Agent",
-                "Manifest inspection, known vulnerability advisories, and package verification (planned for M3).",
+                "Manifest inspection, known vulnerability advisories, and package verification (planned for M3-B+).",
             ),
         ]
     )
+
+
+def build_m3a_registry(security_agent: BaseAgent) -> AgentRegistry:
+    """Return M3-A registry with real Security Agent; other 3 remain honestly unimplemented."""
+    registry = build_default_m2_registry()
+    registry.register(security_agent)
+    return registry
