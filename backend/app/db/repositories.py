@@ -57,9 +57,36 @@ class ScanRepository:
                 (scan_id, ScanMode.REAL.value, repo_url, owner, repo, status.value, now, now),
             )
             await self._db.connection.commit()
-        record = await self.get(scan_id)
-        assert record is not None
-        return record
+            async with self._db.connection.execute(
+                "SELECT * FROM scans WHERE scan_id = ?", (scan_id,)
+            ) as cursor:
+                row = await cursor.fetchone()
+        assert row is not None
+        return self._row_to_record(row)
+
+    async def list_by_statuses(self, statuses: tuple[ScanStatus, ...]) -> list[ScanRecord]:
+        if not statuses:
+            return []
+        placeholders = ",".join("?" for _ in statuses)
+        async with self._db.connection.execute(
+            f"SELECT * FROM scans WHERE status IN ({placeholders}) ORDER BY created_at ASC",
+            tuple(s.value for s in statuses),
+        ) as cursor:
+            rows = await cursor.fetchall()
+        return [self._row_to_record(row) for row in rows]
+
+    async def set_cleanup_succeeded(self, scan_id: str, cleanup_succeeded: bool) -> None:
+        now = _utc_now_iso()
+        async with self._db.write_lock:
+            await self._db.connection.execute(
+                """
+                UPDATE scans
+                SET cleanup_succeeded = ?, updated_at = ?
+                WHERE scan_id = ?
+                """,
+                (1 if cleanup_succeeded else 0, now, scan_id),
+            )
+            await self._db.connection.commit()
 
     async def get(self, scan_id: str) -> ScanRecord | None:
         async with self._db.connection.execute(

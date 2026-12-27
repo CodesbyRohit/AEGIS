@@ -6,22 +6,33 @@ from ..agents.models import AgentExecutionState
 from .models import ScanStatus
 
 ALLOWED_SCAN_TRANSITIONS: dict[ScanStatus, frozenset[ScanStatus]] = {
-    ScanStatus.QUEUED: frozenset({ScanStatus.INGESTING, ScanStatus.FAILED}),
-    ScanStatus.INGESTING: frozenset({ScanStatus.INGESTED, ScanStatus.FAILED}),
+    ScanStatus.QUEUED: frozenset(
+        {ScanStatus.INGESTING, ScanStatus.FAILED, ScanStatus.CANCELLED}
+    ),
+    ScanStatus.INGESTING: frozenset(
+        {ScanStatus.INGESTED, ScanStatus.FAILED, ScanStatus.CANCELLED}
+    ),
     ScanStatus.INGESTED: frozenset(
         {
             ScanStatus.ANALYZING,
             ScanStatus.COMPLETED,
             ScanStatus.PARTIALLY_COMPLETED,
             ScanStatus.FAILED,
+            ScanStatus.CANCELLED,
         }
     ),
     ScanStatus.ANALYZING: frozenset(
-        {ScanStatus.COMPLETED, ScanStatus.PARTIALLY_COMPLETED, ScanStatus.FAILED}
+        {
+            ScanStatus.COMPLETED,
+            ScanStatus.PARTIALLY_COMPLETED,
+            ScanStatus.FAILED,
+            ScanStatus.CANCELLED,
+        }
     ),
     ScanStatus.COMPLETED: frozenset(),
     ScanStatus.PARTIALLY_COMPLETED: frozenset(),
     ScanStatus.FAILED: frozenset(),
+    ScanStatus.CANCELLED: frozenset(),
 }
 
 ALLOWED_AGENT_TRANSITIONS: dict[AgentExecutionState, frozenset[AgentExecutionState]] = {

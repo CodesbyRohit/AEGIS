@@ -23,20 +23,19 @@ class HealthResponse(BaseModel):
     status: str
     service: str
     version: str
-    milestone: str = "M2"
+    milestone: str = "M2.1"
     environment: str
     database_ok: bool
     git_available: bool
+    active_scans: int = Field(ge=0)
+    max_concurrent_scans: int = Field(ge=1)
+    max_pending_scans: int = Field(ge=0)
     registered_agents: list[str]
     implemented_agents: list[str]
 
 
 class CreateScanRequest(BaseModel):
-    """Strict request contract for creating a real public GitHub repository scan.
-
-    Uses `extra="forbid"` so unsupported fields (such as arbitrary `app_url` probes
-    or demo flags) are explicitly rejected instead of silently ignored.
-    """
+    """Strict request contract for creating a real public GitHub repository scan."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -74,6 +73,12 @@ class ScanResponse(BaseModel):
     updated_at: datetime
     ingested_at: datetime | None = None
     completed_at: datetime | None = None
+
+
+class CancelScanResponse(BaseModel):
+    scan_id: str
+    cancelled: bool
+    status: ScanStatus
 
 
 class FindingsListResponse(BaseModel):

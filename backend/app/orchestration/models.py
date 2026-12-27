@@ -24,6 +24,14 @@ class ScanStatus(str, Enum):
     COMPLETED = "completed"
     PARTIALLY_COMPLETED = "partially_completed"
     FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+NON_TERMINAL_SCAN_STATUSES: tuple[ScanStatus, ...] = (
+    ScanStatus.QUEUED,
+    ScanStatus.INGESTING,
+    ScanStatus.ANALYZING,
+)
 
 
 class ScanRecord(BaseModel):

@@ -1,16 +1,18 @@
-"""FastAPI routes for Milestone M2 (health, scans, findings, events, report contract)."""
+"""FastAPI routes for M2.1 (health, scans, cancel, findings, events, report contract)."""
 
 from __future__ import annotations
 
 import shutil
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, HTTPException, Path, Query, Request, status
 
 from ..agents.models import AgentExecutionState
 from ..findings.models import AgentName, Severity
 from ..ingestion.models import IngestionError
+from ..orchestration.orchestrator import QueueCapacityExceededError
 from ..reporting.models import ReportContract
 from .schemas import (
+    CancelScanResponse,
     CreateScanRequest,
     ErrorResponse,
     FindingsListResponse,
@@ -19,13 +21,23 @@ from .schemas import (
     ScanResponse,
 )
 
-router = APIRouter(prefix="/api", tags=["AEGIS M2 API"])
+router = APIRouter(prefix="/api", tags=["AEGIS M2.1 API"])
+
+_SCAN_ID_PATTERN = r"^[A-Za-z0-9_-]{4,64}$"
+
+
+def _resolve_client_key(request: Request) -> str:
+    if request.app.state.settings.trust_proxy_headers:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if forwarded:
+            return forwarded.split(",", 1)[0].strip() or "unknown"
+    return request.client.host if request.client else "unknown"
 
 
 @router.get(
     "/health",
     response_model=HealthResponse,
-    summary="Service health and capability check",
+    summary="Service health, capacity, and capability check",
 )
 async def health(request: Request) -> HealthResponse:
     state = request.app.state
@@ -37,10 +49,13 @@ async def health(request: Request) -> HealthResponse:
         status="ok" if db_ok else "degraded",
         service=state.settings.app_name,
         version=state.settings.app_version,
-        milestone="M2",
+        milestone="M2.1",
         environment=state.settings.env,
         database_ok=db_ok,
         git_available=git_ok,
+        active_scans=state.orchestrator.active_task_count,
+        max_concurrent_scans=state.settings.max_concurrent_scans,
+        max_pending_scans=state.settings.max_pending_scans,
         registered_agents=[a.name.value for a in agents],
         implemented_agents=[a.name.value for a in agents if a.implemented],
     )
@@ -100,16 +115,35 @@ async def _build_scan_response(request: Request, scan_id: str) -> ScanResponse:
     status_code=status.HTTP_202_ACCEPTED,
     responses={
         422: {"model": ErrorResponse, "description": "Invalid or unsupported GitHub repository URL"},
+        429: {"model": ErrorResponse, "description": "Rate limit or scan queue capacity exceeded"},
     },
     summary="Queue safe ingestion of a public GitHub repository",
 )
 async def create_scan(payload: CreateScanRequest, request: Request) -> ScanResponse:
+    client_key = _resolve_client_key(request)
+    allowed, retry_after = await request.app.state.rate_limiter.check_and_record(client_key)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "error_code": "RATE_LIMIT_EXCEEDED",
+                "message": "Too many scan submissions. Please wait before retrying.",
+            },
+            headers={"Retry-After": str(retry_after)},
+        )
+
     try:
         scan = await request.app.state.orchestrator.enqueue_scan(payload.repo_url)
     except IngestionError as exc:
         raise HTTPException(
             status_code=exc.http_status,
             detail={"error_code": exc.code.value, "message": exc.message},
+        ) from exc
+    except QueueCapacityExceededError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"error_code": exc.code, "message": exc.message},
+            headers={"Retry-After": "5"},
         ) from exc
 
     return await _build_scan_response(request, scan.scan_id)
@@ -118,22 +152,44 @@ async def create_scan(payload: CreateScanRequest, request: Request) -> ScanRespo
 @router.get(
     "/scans/{scan_id}",
     response_model=ScanResponse,
-    responses={404: {"model": ErrorResponse}},
+    responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
     summary="Get scan status, ingestion metadata, and agent execution states",
 )
-async def get_scan(scan_id: str, request: Request) -> ScanResponse:
+async def get_scan(
+    request: Request,
+    scan_id: str = Path(..., pattern=_SCAN_ID_PATTERN),
+) -> ScanResponse:
     return await _build_scan_response(request, scan_id)
+
+
+@router.post(
+    "/scans/{scan_id}/cancel",
+    response_model=CancelScanResponse,
+    responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+    summary="Cancel a queued or running scan and clean up its isolated workspace",
+)
+async def cancel_scan(
+    request: Request,
+    scan_id: str = Path(..., pattern=_SCAN_ID_PATTERN),
+) -> CancelScanResponse:
+    cancelled, scan = await request.app.state.orchestrator.cancel_scan(scan_id)
+    if scan is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error_code": "SCAN_NOT_FOUND", "message": f"Scan '{scan_id}' not found."},
+        )
+    return CancelScanResponse(scan_id=scan_id, cancelled=cancelled, status=scan.status)
 
 
 @router.get(
     "/scans/{scan_id}/findings",
     response_model=FindingsListResponse,
-    responses={404: {"model": ErrorResponse}},
+    responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
     summary="List normalized evidence-backed findings for a scan",
 )
 async def get_scan_findings(
-    scan_id: str,
     request: Request,
+    scan_id: str = Path(..., pattern=_SCAN_ID_PATTERN),
     severity: Severity | None = Query(default=None),
     agent: AgentName | None = Query(default=None),
 ) -> FindingsListResponse:
@@ -156,7 +212,7 @@ async def get_scan_findings(
     note = (
         "Findings returned from executed analysis agents."
         if analysis_executed
-        else "No analysis agents have executed yet (Milestone M2 implements ingestion only). Mock findings are never returned for real scans."
+        else "No analysis agents have executed yet (M2/M2.1 implements safe ingestion only). Mock findings are never returned for real scans."
     )
 
     return FindingsListResponse(
@@ -172,12 +228,12 @@ async def get_scan_findings(
 @router.get(
     "/scans/{scan_id}/events",
     response_model=ScanEventsResponse,
-    responses={404: {"model": ErrorResponse}},
+    responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
     summary="List ordered audit events for a scan",
 )
 async def get_scan_events(
-    scan_id: str,
     request: Request,
+    scan_id: str = Path(..., pattern=_SCAN_ID_PATTERN),
     after_seq: int = Query(default=0, ge=0),
 ) -> ScanEventsResponse:
     state = request.app.state
@@ -195,10 +251,13 @@ async def get_scan_events(
 @router.get(
     "/scans/{scan_id}/report",
     response_model=ReportContract,
-    responses={404: {"model": ErrorResponse}},
+    responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
     summary="On-demand report contract (explicitly unavailable prior to M3 analysis)",
 )
-async def get_scan_report_contract(scan_id: str, request: Request) -> ReportContract:
+async def get_scan_report_contract(
+    request: Request,
+    scan_id: str = Path(..., pattern=_SCAN_ID_PATTERN),
+) -> ReportContract:
     state = request.app.state
     scan = await state.scans.get(scan_id)
     if scan is None:

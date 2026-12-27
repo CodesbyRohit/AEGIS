@@ -8,10 +8,6 @@ from pathlib import Path
 import aiosqlite
 
 SCHEMA_SQL = """
-PRAGMA foreign_keys = ON;
-PRAGMA journal_mode = WAL;
-PRAGMA busy_timeout = 5000;
-
 CREATE TABLE IF NOT EXISTS scans (
     scan_id TEXT PRIMARY KEY,
     mode TEXT NOT NULL DEFAULT 'real' CHECK (mode IN ('real')),
@@ -19,7 +15,10 @@ CREATE TABLE IF NOT EXISTS scans (
     owner TEXT NOT NULL,
     repo TEXT NOT NULL,
     status TEXT NOT NULL CHECK (
-        status IN ('queued', 'ingesting', 'ingested', 'analyzing', 'completed', 'partially_completed', 'failed')
+        status IN (
+            'queued', 'ingesting', 'ingested', 'analyzing',
+            'completed', 'partially_completed', 'failed', 'cancelled'
+        )
     ),
     commit_sha TEXT,
     default_branch TEXT,
@@ -112,7 +111,7 @@ CREATE INDEX IF NOT EXISTS idx_scan_events_scan_seq ON scan_events(scan_id, seq)
 
 
 class Database:
-    """Thin async SQLite wrapper with serialized write lock and schema creation."""
+    """Thin async SQLite wrapper with serialized write lock and explicit PRAGMAs."""
 
     def __init__(self, database_path: str) -> None:
         self._database_path = database_path
@@ -139,7 +138,12 @@ class Database:
         conn = await aiosqlite.connect(self._database_path)
         conn.row_factory = aiosqlite.Row
         await conn.execute("PRAGMA foreign_keys = ON;")
+        await conn.execute("PRAGMA busy_timeout = 5000;")
+        if self._database_path != ":memory:":
+            await conn.execute("PRAGMA journal_mode = WAL;")
         await conn.executescript(SCHEMA_SQL)
+        # Re-assert foreign keys after executescript implicit commit
+        await conn.execute("PRAGMA foreign_keys = ON;")
         await conn.commit()
         self._conn = conn
 
