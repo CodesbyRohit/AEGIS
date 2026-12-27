@@ -22,16 +22,20 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - name: Checkout repository (SHA-256 compatible)
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Verify Git SHA-256 support
+      - name: Checkout repository (SHA-256 native)
+        working-directory: .
+        env:
+          REPO_URL: https://github.com/${{ github.repository }}.git
+          TARGET_REF: ${{ github.ref }}
         run: |
           git --version
+          git init --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          git -c core.symlinks=false -c submodule.recurse=false \
+            fetch --depth 1 --no-tags --no-recurse-submodules origin "$TARGET_REF"
+          git checkout --detach FETCH_HEAD
           git rev-parse --show-object-format
+          git rev-parse HEAD
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -68,11 +72,16 @@ jobs:
     name: Frontend Typecheck & Production Build
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-          persist-credentials: false
+      - name: Checkout repository (SHA-256 native)
+        env:
+          REPO_URL: https://github.com/${{ github.repository }}.git
+          TARGET_REF: ${{ github.ref }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          git -c core.symlinks=false -c submodule.recurse=false \
+            fetch --depth 1 --no-tags --no-recurse-submodules origin "$TARGET_REF"
+          git checkout --detach FETCH_HEAD
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
@@ -93,11 +102,16 @@ jobs:
     name: Secret Scan & Dependency Vulnerability Report
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-          persist-credentials: false
+      - name: Checkout repository (SHA-256 native)
+        env:
+          REPO_URL: https://github.com/${{ github.repository }}.git
+          TARGET_REF: ${{ github.ref }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          git -c core.symlinks=false -c submodule.recurse=false \
+            fetch --depth 1 --no-tags --no-recurse-submodules origin "$TARGET_REF"
+          git checkout --detach FETCH_HEAD
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -111,7 +125,7 @@ jobs:
         continue-on-error: true
         run: |
           pip-audit -r backend/requirements.txt --format json --output pip-audit-report.json || true
-          cat pip-audit-report.json | head -n 80
+          head -n 80 pip-audit-report.json
 
       - name: Node dependency vulnerability report
         continue-on-error: true
