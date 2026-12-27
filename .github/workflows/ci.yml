@@ -47,8 +47,29 @@ jobs:
       - name: Install backend dependencies
         run: python -m pip install --upgrade pip && pip install -r requirements.txt
 
+      - name: Install pinned security scanners (Bandit, Semgrep, checksum-verified Gitleaks)
+        working-directory: .
+        run: |
+          pip install "bandit==1.9.4" "semgrep==1.190.0"
+          mkdir -p /tmp/aegis-gitleaks
+          BASE="https://github.com/gitleaks/gitleaks/releases/download/v8.30.1"
+          curl -fsSL "$BASE/gitleaks_8.30.1_checksums.txt" -o /tmp/aegis-gitleaks/checksums.txt
+          curl -fsSL "$BASE/gitleaks_8.30.1_linux_x64.tar.gz" -o /tmp/aegis-gitleaks/gitleaks.tar.gz
+          EXPECTED=$(grep "gitleaks_8.30.1_linux_x64.tar.gz" /tmp/aegis-gitleaks/checksums.txt | awk '{print $1}')
+          ACTUAL=$(sha256sum /tmp/aegis-gitleaks/gitleaks.tar.gz | awk '{print $1}')
+          test "$EXPECTED" = "$ACTUAL"
+          tar -xzf /tmp/aegis-gitleaks/gitleaks.tar.gz -C /tmp/aegis-gitleaks gitleaks
+          chmod +x /tmp/aegis-gitleaks/gitleaks
+          echo "/tmp/aegis-gitleaks" >> "$GITHUB_PATH"
+          /tmp/aegis-gitleaks/gitleaks version
+          bandit --version
+          semgrep --version
+
       - name: Run Ruff lint
         run: ruff check app tests
+
+      - name: Run Security Agent benchmark (controlled fixtures)
+        run: python benchmarks/run_benchmark.py > benchmark-results.json && cat benchmark-results.json
 
       - name: Run pytest with coverage and JUnit report
         run: >
@@ -66,6 +87,7 @@ jobs:
           path: |
             backend/coverage.xml
             backend/pytest-junit.xml
+            backend/benchmark-results.json
           if-no-files-found: warn
 
   frontend-qa:

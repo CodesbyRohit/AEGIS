@@ -21,12 +21,13 @@ async def test_health_and_openapi_endpoints(api_client_factory) -> None:
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "ok"
-    assert data["milestone"] == "M2.1"
+    assert data["milestone"] == "M3-A"
+    assert data["security_isolation_mode"] == "restricted_fixtures_only"
     assert data["database_ok"] is True
     assert data["git_available"] is True
     assert data["max_concurrent_scans"] == 2
     assert data["max_pending_scans"] == 10
-    assert data["implemented_agents"] == []
+    assert data["implemented_agents"] == ["security"]
     assert data["registered_agents"] == [
         "security",
         "functional_qa",
@@ -83,7 +84,10 @@ async def test_create_scan_ingests_and_never_fabricates_findings_or_scores(
     assert scan["report_status"] == "unavailable"
     assert all(a["state"] == "skipped" for a in scan["agents"])
     assert all(a["checks_executed"] == 0 and a["checks_passed"] == 0 for a in scan["agents"])
-    assert all(a["implemented"] is False for a in scan["agents"])
+    sec_agent = next(a for a in scan["agents"] if a["agent"] == "security")
+    other_agents = [a for a in scan["agents"] if a["agent"] != "security"]
+    assert sec_agent["implemented"] is True
+    assert all(a["implemented"] is False for a in other_agents)
 
     # Findings must be empty — zero mock findings on real scans
     findings_resp = await client.get(f"/api/scans/{scan_id}/findings")

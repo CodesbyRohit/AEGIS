@@ -205,9 +205,17 @@ async def api_client_factory(tmp_path: Path):
     """Yield a helper to spin up an isolated FastAPI app + httpx.AsyncClient."""
     created_apps = []
 
-    async def _create(cloner_override=None, **settings_overrides) -> tuple[object, httpx.AsyncClient]:
+    async def _create(
+        cloner_override=None,
+        security_agent_override=None,
+        **settings_overrides,
+    ) -> tuple[object, httpx.AsyncClient]:
         settings = make_test_settings(tmp_path, **settings_overrides)
-        app = create_app(settings_override=settings, cloner_override=cloner_override)
+        app = create_app(
+            settings_override=settings,
+            cloner_override=cloner_override,
+            security_agent_override=security_agent_override,
+        )
         ctx = app.router.lifespan_context(app)
         await ctx.__aenter__()
         transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
