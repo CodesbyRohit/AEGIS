@@ -21,9 +21,11 @@ async def test_health_and_openapi_endpoints(api_client_factory) -> None:
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "ok"
-    assert data["milestone"] == "M2"
+    assert data["milestone"] == "M2.1"
     assert data["database_ok"] is True
     assert data["git_available"] is True
+    assert data["max_concurrent_scans"] == 2
+    assert data["max_pending_scans"] == 10
     assert data["implemented_agents"] == []
     assert data["registered_agents"] == [
         "security",
@@ -39,6 +41,7 @@ async def test_health_and_openapi_endpoints(api_client_factory) -> None:
         "/api/health",
         "/api/scans",
         "/api/scans/{scan_id}",
+        "/api/scans/{scan_id}/cancel",
         "/api/scans/{scan_id}/findings",
         "/api/scans/{scan_id}/events",
         "/api/scans/{scan_id}/report",

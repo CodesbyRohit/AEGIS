@@ -20,6 +20,9 @@ def test_valid_scan_transitions() -> None:
     assert_scan_transition(ScanStatus.ANALYZING, ScanStatus.COMPLETED)
     assert_scan_transition(ScanStatus.ANALYZING, ScanStatus.PARTIALLY_COMPLETED)
     assert_scan_transition(ScanStatus.INGESTING, ScanStatus.FAILED)
+    assert_scan_transition(ScanStatus.QUEUED, ScanStatus.CANCELLED)
+    assert_scan_transition(ScanStatus.INGESTING, ScanStatus.CANCELLED)
+    assert_scan_transition(ScanStatus.ANALYZING, ScanStatus.CANCELLED)
 
 
 @pytest.mark.parametrize(
@@ -31,6 +34,8 @@ def test_valid_scan_transitions() -> None:
         (ScanStatus.COMPLETED, ScanStatus.ANALYZING),
         (ScanStatus.FAILED, ScanStatus.INGESTING),
         (ScanStatus.PARTIALLY_COMPLETED, ScanStatus.FAILED),
+        (ScanStatus.CANCELLED, ScanStatus.INGESTING),
+        (ScanStatus.COMPLETED, ScanStatus.CANCELLED),
     ],
 )
 def test_illegal_scan_transitions_raise(current: ScanStatus, target: ScanStatus) -> None:
