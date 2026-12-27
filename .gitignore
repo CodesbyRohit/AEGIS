@@ -25,3 +25,20 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# python / backend
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+backend/.env
+backend/data/
+*.db
+*.db-shm
+*.db-wal
+.coverage
+coverage.xml
+pytest-junit.xml
+*-audit-report.json

@@ -1,0 +1,174 @@
+name: AEGIS CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "feat/**"]
+
+# Minimum necessary permissions; no write tokens or secrets exposed to untrusted PRs.
+permissions:
+  contents: read
+
+concurrency:
+  group: aegis-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-qa:
+    name: Backend Lint, Tests & Coverage
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository (SHA-256 native)
+        working-directory: .
+        env:
+          REPO_URL: https://github.com/${{ github.repository }}.git
+          TARGET_REF: ${{ github.ref }}
+        run: |
+          git --version
+          git init --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          git -c core.symlinks=false -c submodule.recurse=false \
+            fetch --depth 1 --no-tags --no-recurse-submodules origin "$TARGET_REF"
+          git checkout --detach FETCH_HEAD
+          git rev-parse --show-object-format
+          git rev-parse HEAD
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+
+      - name: Run Ruff lint
+        run: ruff check app tests
+
+      - name: Run pytest with coverage and JUnit report
+        run: >
+          pytest -v
+          --cov=app
+          --cov-report=term-missing
+          --cov-report=xml:coverage.xml
+          --junitxml=pytest-junit.xml
+
+      - name: Upload backend test & coverage artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: |
+            backend/coverage.xml
+            backend/pytest-junit.xml
+          if-no-files-found: warn
+
+  frontend-qa:
+    name: Frontend Typecheck & Production Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (SHA-256 native)
+        env:
+          REPO_URL: https://github.com/${{ github.repository }}.git
+          TARGET_REF: ${{ github.ref }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          git -c core.symlinks=false -c submodule.recurse=false \
+            fetch --depth 1 --no-tags --no-recurse-submodules origin "$TARGET_REF"
+          git checkout --detach FETCH_HEAD
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install frontend dependencies cleanly
+        run: npm ci
+
+      - name: TypeScript type check
+        run: npx tsc --noEmit
+
+      - name: Production build
+        run: npm run build
+
+  security-scans:
+    name: Secret Scan & Dependency Vulnerability Report
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (SHA-256 native)
+        env:
+          REPO_URL: https://github.com/${{ github.repository }}.git
+          TARGET_REF: ${{ github.ref }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          git -c core.symlinks=false -c submodule.recurse=false \
+            fetch --depth 1 --no-tags --no-recurse-submodules origin "$TARGET_REF"
+          git checkout --detach FETCH_HEAD
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pip-audit
+        run: pip install pip-audit
+
+      - name: Python dependency vulnerability report
+        continue-on-error: true
+        run: |
+          pip-audit -r backend/requirements.txt --format json --output pip-audit-report.json || true
+          head -n 80 pip-audit-report.json
+
+      - name: Node dependency vulnerability report
+        continue-on-error: true
+        run: npm audit --audit-level=high --json > npm-audit-report.json || true
+
+      - name: Scan working tree for hardcoded secret patterns
+        run: |
+          python - <<'PY'
+          import pathlib, re, sys
+          patterns = [
+              ("AWS Key", re.compile(r"AKIA[0-9A-Z]{16}")),
+              ("GitHub Token", re.compile(r"gh[pousr]_[A-Za-z0-9_]{30,}")),
+              ("GitHub PAT", re.compile(r"github_pat_[A-Za-z0-9_]{30,}")),
+              ("Private Key", re.compile(r"-----BEGIN [A-Z ]+PRIVATE KEY-----")),
+              ("Live Stripe Key", re.compile(r"sk_live_[0-9a-zA-Z]{24,}")),
+          ]
+          skip_dirs = {".git", "node_modules", ".next", "__pycache__", ".pytest_cache"}
+          hits = []
+          for p in pathlib.Path(".").rglob("*"):
+              if not p.is_file() or any(part in skip_dirs for part in p.parts):
+                  continue
+              if p.name.startswith("test_") or p.name == "ci.yml":
+                  continue
+              try:
+                  text = p.read_text(encoding="utf-8")
+              except (UnicodeDecodeError, OSError):
+                  continue
+              for label, rx in patterns:
+                  for m in rx.finditer(text):
+                      if "REDACTED" not in m.group(0):
+                          hits.append((str(p), label))
+          if hits:
+              print("Potential secret hits:", hits)
+              sys.exit(1)
+          print("No unredacted secret patterns detected.")
+          PY
+
+      - name: Upload vulnerability scan artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit-reports
+          path: |
+            pip-audit-report.json
+            npm-audit-report.json
+          if-no-files-found: warn
