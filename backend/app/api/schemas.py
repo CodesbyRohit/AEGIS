@@ -23,8 +23,9 @@ class HealthResponse(BaseModel):
     status: str
     service: str
     version: str
-    milestone: str = "M2.1"
+    milestone: str = "M3-A"
     environment: str
+    security_isolation_mode: str
     database_ok: bool
     git_available: bool
     active_scans: int = Field(ge=0)
