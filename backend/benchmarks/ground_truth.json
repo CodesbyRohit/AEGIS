@@ -1,0 +1,36 @@
+{
+  "version": "1.0.0",
+  "note": "Ground-truth expectations authored independently of scanner output. Synthetic secrets are generated at benchmark runtime so no secret-shaped literals are committed to Git.",
+  "expected_vulnerabilities": [
+    { "id": "py-sqli", "file_path": "vulnerable_python/app.py", "line_start": 18, "line_end": 18, "cwe_id": "CWE-89" },
+    { "id": "py-cmdi", "file_path": "vulnerable_python/app.py", "line_start": 23, "line_end": 23, "cwe_id": "CWE-78" },
+    { "id": "py-eval", "file_path": "vulnerable_python/app.py", "line_start": 27, "line_end": 27, "cwe_id": "CWE-95" },
+    { "id": "py-md5", "file_path": "vulnerable_python/app.py", "line_start": 31, "line_end": 31, "cwe_id": "CWE-327" },
+    { "id": "py-pickle", "file_path": "vulnerable_python/app.py", "line_start": 35, "line_end": 35, "cwe_id": "CWE-502" },
+    { "id": "py-yaml", "file_path": "vulnerable_python/app.py", "line_start": 39, "line_end": 39, "cwe_id": "CWE-502" },
+    { "id": "py-tls", "file_path": "vulnerable_python/app.py", "line_start": 43, "line_end": 43, "cwe_id": "CWE-295" },
+    { "id": "py-debug", "file_path": "vulnerable_python/app.py", "line_start": 47, "line_end": 47, "cwe_id": "CWE-489" },
+    { "id": "py-hardcoded-pw", "file_path": "vulnerable_python/app.py", "line_start": 51, "line_end": 51, "cwe_id": "CWE-259_OR_798" },
+
+    { "id": "ts-sqli", "file_path": "vulnerable_js_ts/app.ts", "line_start": 10, "line_end": 10, "cwe_id": "CWE-89" },
+    { "id": "ts-cmdi", "file_path": "vulnerable_js_ts/app.ts", "line_start": 14, "line_end": 14, "cwe_id": "CWE-78" },
+    { "id": "ts-xss", "file_path": "vulnerable_js_ts/app.ts", "line_start": 18, "line_end": 18, "cwe_id": "CWE-79" },
+    { "id": "ts-eval", "file_path": "vulnerable_js_ts/app.ts", "line_start": 22, "line_end": 22, "cwe_id": "CWE-95" },
+    { "id": "ts-md5", "file_path": "vulnerable_js_ts/app.ts", "line_start": 26, "line_end": 26, "cwe_id": "CWE-327" },
+    { "id": "ts-path-trav", "file_path": "vulnerable_js_ts/app.ts", "line_start": 30, "line_end": 30, "cwe_id": "CWE-22" },
+    { "id": "ts-tls", "file_path": "vulnerable_js_ts/app.ts", "line_start": 33, "line_end": 33, "cwe_id": "CWE-295" },
+    { "id": "ts-jwt", "file_path": "vulnerable_js_ts/app.ts", "line_start": 36, "line_end": 36, "cwe_id": "CWE-347" },
+    { "id": "ts-cors", "file_path": "vulnerable_js_ts/app.ts", "line_start": 39, "line_end": 39, "cwe_id": "CWE-942" },
+
+    { "id": "secret-aws", "file_path": "synthetic_secrets/secrets.txt", "line_start": 1, "line_end": 1, "cwe_id": "CWE-798" },
+    { "id": "secret-gh", "file_path": "synthetic_secrets/secrets.txt", "line_start": 2, "line_end": 2, "cwe_id": "CWE-798" },
+    { "id": "secret-db", "file_path": "synthetic_secrets/secrets.txt", "line_start": 3, "line_end": 3, "cwe_id": "CWE-798" }
+  ],
+  "expected_clean_files": [
+    "clean/clean_app.py",
+    "clean/clean_app.ts"
+  ],
+  "expected_unsupported_languages": [
+    "Go"
+  ]
+}

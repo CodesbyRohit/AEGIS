@@ -1,4 +1,4 @@
-"""Async SQLite database lifecycle and schema initialization."""
+"""Async SQLite database lifecycle, schema init, and additive M3-A column migrations."""
 
 from __future__ import annotations
 
@@ -51,6 +51,10 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     findings_count INTEGER NOT NULL DEFAULT 0,
     checks_executed INTEGER NOT NULL DEFAULT 0,
     checks_passed INTEGER NOT NULL DEFAULT 0,
+    supported_languages_json TEXT NOT NULL DEFAULT '[]',
+    unsupported_languages_json TEXT NOT NULL DEFAULT '[]',
+    analyzer_executions_json TEXT NOT NULL DEFAULT '[]',
+    warnings_json TEXT NOT NULL DEFAULT '[]',
     error_code TEXT,
     error_message TEXT,
     started_at TEXT,
@@ -74,14 +78,21 @@ CREATE TABLE IF NOT EXISTS findings (
     confidence TEXT NOT NULL CHECK (
         confidence IN ('high', 'medium', 'low')
     ),
+    finding_nature TEXT NOT NULL DEFAULT 'potential',
     file_path TEXT NOT NULL,
     line_start INTEGER NOT NULL CHECK (line_start >= 1),
     line_end INTEGER NOT NULL CHECK (line_end >= line_start),
     evidence TEXT NOT NULL,
+    evidence_verified INTEGER NOT NULL DEFAULT 0,
     detection_tool TEXT NOT NULL,
+    detection_tool_version TEXT NOT NULL DEFAULT 'unknown',
     rule_id TEXT NOT NULL,
+    fingerprint TEXT,
+    provenance_json TEXT NOT NULL DEFAULT '[]',
+    cwe_id TEXT,
     owasp_category TEXT,
     mitre_attack_json TEXT,
+    classification_references_json TEXT NOT NULL DEFAULT '[]',
     business_impact TEXT NOT NULL,
     recommended_remediation_json TEXT NOT NULL,
     verification_status TEXT NOT NULL CHECK (
@@ -108,6 +119,32 @@ CREATE TABLE IF NOT EXISTS scan_events (
 
 CREATE INDEX IF NOT EXISTS idx_scan_events_scan_seq ON scan_events(scan_id, seq);
 """
+
+_ADDITIVE_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("agent_runs", "supported_languages_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("agent_runs", "unsupported_languages_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("agent_runs", "analyzer_executions_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("agent_runs", "warnings_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("findings", "finding_nature", "TEXT NOT NULL DEFAULT 'potential'"),
+    ("findings", "evidence_verified", "INTEGER NOT NULL DEFAULT 0"),
+    ("findings", "detection_tool_version", "TEXT NOT NULL DEFAULT 'unknown'"),
+    ("findings", "fingerprint", "TEXT"),
+    ("findings", "provenance_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("findings", "cwe_id", "TEXT"),
+    ("findings", "classification_references_json", "TEXT NOT NULL DEFAULT '[]'"),
+)
+
+
+async def _apply_additive_migrations(conn: aiosqlite.Connection) -> None:
+    """Safely add M3-A columns and indexes when opening an existing M2 SQLite database."""
+    for table, column, ddl in _ADDITIVE_COLUMNS:
+        async with conn.execute(f"PRAGMA table_info({table})") as cursor:
+            cols = {row[1] for row in await cursor.fetchall()}
+        if column not in cols:
+            await conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+    await conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_findings_fingerprint ON findings(scan_id, fingerprint)"
+    )
 
 
 class Database:
@@ -136,15 +173,19 @@ class Database:
                 parents=True, exist_ok=True
             )
         conn = await aiosqlite.connect(self._database_path)
-        conn.row_factory = aiosqlite.Row
-        await conn.execute("PRAGMA foreign_keys = ON;")
-        await conn.execute("PRAGMA busy_timeout = 5000;")
-        if self._database_path != ":memory:":
-            await conn.execute("PRAGMA journal_mode = WAL;")
-        await conn.executescript(SCHEMA_SQL)
-        # Re-assert foreign keys after executescript implicit commit
-        await conn.execute("PRAGMA foreign_keys = ON;")
-        await conn.commit()
+        try:
+            conn.row_factory = aiosqlite.Row
+            await conn.execute("PRAGMA foreign_keys = ON;")
+            await conn.execute("PRAGMA busy_timeout = 5000;")
+            if self._database_path != ":memory:":
+                await conn.execute("PRAGMA journal_mode = WAL;")
+            await conn.executescript(SCHEMA_SQL)
+            await _apply_additive_migrations(conn)
+            await conn.execute("PRAGMA foreign_keys = ON;")
+            await conn.commit()
+        except Exception:
+            await conn.close()
+            raise
         self._conn = conn
 
     async def ping(self) -> bool:

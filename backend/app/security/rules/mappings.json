@@ -1,0 +1,247 @@
+{
+  "version": "1.0.0",
+  "updated_at": "2026-12-27",
+  "policy": "CWE and OWASP Top 10 (2021) are primary references. MITRE ATT&CK techniques are assigned ONLY when a direct, authoritative relationship exists. Unmapped findings remain null.",
+  "by_cwe": {
+    "CWE-22": {
+      "owasp_category": "A01:2021 – Broken Access Control",
+      "mitre_attack": {
+        "technique_id": "T1083",
+        "technique_name": "File and Directory Discovery",
+        "tactic": "Discovery"
+      },
+      "business_impact": "Attackers may read arbitrary files outside intended folders, potentially exposing configs or user data.",
+      "remediation": "Resolve and validate requested paths against an explicit allowlisted base directory; reject '..' and absolute paths.",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/22.html",
+        "https://owasp.org/Top10/A01_2021-Broken_Access_Control/"
+      ]
+    },
+    "CWE-78": {
+      "owasp_category": "A03:2021 – Injection",
+      "mitre_attack": {
+        "technique_id": "T1059",
+        "technique_name": "Command and Scripting Interpreter",
+        "tactic": "Execution"
+      },
+      "business_impact": "If attacker-controlled input reaches a shell command, they may execute arbitrary commands on the host server.",
+      "remediation": "Pass arguments as an explicit list without a shell (shell=False / execFile) and validate all dynamic inputs against strict allowlists.",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/78.html",
+        "https://owasp.org/Top10/A03_2021-Injection/",
+        "https://attack.mitre.org/techniques/T1059/"
+      ]
+    },
+    "CWE-79": {
+      "owasp_category": "A03:2021 – Injection",
+      "mitre_attack": {
+        "technique_id": "T1059.007",
+        "technique_name": "Command and Scripting Interpreter: JavaScript",
+        "tactic": "Execution"
+      },
+      "business_impact": "Untrusted HTML or scripts rendered in browsers can hijack user sessions or alter page behavior.",
+      "remediation": "Prefer safe auto-escaped rendering or sanitize HTML with a strict allowlist library (e.g. DOMPurify).",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/79.html",
+        "https://owasp.org/Top10/A03_2021-Injection/",
+        "https://attack.mitre.org/techniques/T1059/007/"
+      ]
+    },
+    "CWE-89": {
+      "owasp_category": "A03:2021 – Injection",
+      "mitre_attack": {
+        "technique_id": "T1190",
+        "technique_name": "Exploit Public-Facing Application",
+        "tactic": "Initial Access"
+      },
+      "business_impact": "Manipulated database queries can expose, modify, or delete application and customer records.",
+      "remediation": "Use parameterized queries or ORM bound parameters instead of string concatenation or f-strings.",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/89.html",
+        "https://owasp.org/Top10/A03_2021-Injection/",
+        "https://attack.mitre.org/techniques/T1190/"
+      ]
+    },
+    "CWE-94": {
+      "owasp_category": "A03:2021 – Injection",
+      "mitre_attack": {
+        "technique_id": "T1059",
+        "technique_name": "Command and Scripting Interpreter",
+        "tactic": "Execution"
+      },
+      "business_impact": "Executing dynamically generated code may give attackers full control over the application process.",
+      "remediation": "Remove eval/exec/new Function and replace with safe data parsing (JSON.parse / ast.literal_eval) or explicit dispatch tables.",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/94.html",
+        "https://owasp.org/Top10/A03_2021-Injection/"
+      ]
+    },
+    "CWE-95": {
+      "owasp_category": "A03:2021 – Injection",
+      "mitre_attack": {
+        "technique_id": "T1059",
+        "technique_name": "Command and Scripting Interpreter",
+        "tactic": "Execution"
+      },
+      "business_impact": "Dynamic evaluation of expressions can result in arbitrary code execution inside the app runtime.",
+      "remediation": "Avoid eval()/exec()/new Function(); use structured parsers or safe lookup maps.",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/95.html",
+        "https://owasp.org/Top10/A03_2021-Injection/"
+      ]
+    },
+    "CWE-295": {
+      "owasp_category": "A02:2021 – Cryptographic Failures",
+      "mitre_attack": null,
+      "business_impact": "Disabled TLS certificate validation lets network attackers intercept or tamper with encrypted traffic.",
+      "remediation": "Enable strict TLS certificate verification using system or explicitly pinned trusted CA bundles.",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/295.html",
+        "https://owasp.org/Top10/A02_2021-Cryptographic_Failures/"
+      ]
+    },
+    "CWE-327": {
+      "owasp_category": "A02:2021 – Cryptographic Failures",
+      "mitre_attack": {
+        "technique_id": "T1110.002",
+        "technique_name": "Brute Force: Password Cracking",
+        "tactic": "Credential Access"
+      },
+      "business_impact": "Weak hashes like MD5 or SHA-1 can be cracked rapidly, weakening password protection and integrity checks.",
+      "remediation": "Use Argon2id or bcrypt for passwords, and SHA-256/SHA-3 (or HMAC-SHA-256) for integrity checks.",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/327.html",
+        "https://owasp.org/Top10/A02_2021-Cryptographic_Failures/",
+        "https://attack.mitre.org/techniques/T1110/002/"
+      ]
+    },
+    "CWE-328": {
+      "owasp_category": "A02:2021 – Cryptographic Failures",
+      "mitre_attack": {
+        "technique_id": "T1110.002",
+        "technique_name": "Brute Force: Password Cracking",
+        "tactic": "Credential Access"
+      },
+      "business_impact": "Weak hashing algorithms expose stored secrets and passwords to fast offline cracking.",
+      "remediation": "Replace weak hashes with Argon2id/bcrypt for passwords or SHA-256+ for non-password digests.",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/328.html",
+        "https://owasp.org/Top10/A02_2021-Cryptographic_Failures/"
+      ]
+    },
+    "CWE-347": {
+      "owasp_category": "A07:2021 – Identification and Authentication Failures",
+      "mitre_attack": {
+        "technique_id": "T1078",
+        "technique_name": "Valid Accounts",
+        "tactic": "Initial Access"
+      },
+      "business_impact": "Weak or hardcoded JWT signing/verification may let attackers forge authenticated sessions.",
+      "remediation": "Load strong random secrets from environment/secret storage and enforce explicit allowed signing algorithms.",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/347.html",
+        "https://owasp.org/Top10/A07_2021-Identification_and_Authentication_Failures/"
+      ]
+    },
+    "CWE-489": {
+      "owasp_category": "A05:2021 – Security Misconfiguration",
+      "mitre_attack": null,
+      "business_impact": "Running servers with debug mode enabled exposes internal stack traces or interactive consoles in production.",
+      "remediation": "Disable debug mode in production configurations and control it via explicit environment variables defaulting to false.",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/489.html",
+        "https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"
+      ]
+    },
+    "CWE-502": {
+      "owasp_category": "A08:2021 – Software and Data Integrity Failures",
+      "mitre_attack": {
+        "technique_id": "T1190",
+        "technique_name": "Exploit Public-Facing Application",
+        "tactic": "Initial Access"
+      },
+      "business_impact": "Deserializing untrusted objects with pickle or unsafe YAML loaders can execute arbitrary code.",
+      "remediation": "Use JSON or yaml.safe_load() and never deserialize untrusted pickle/marshal streams.",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/502.html",
+        "https://owasp.org/Top10/A08_2021-Software_and_Data_Integrity_Failures/"
+      ]
+    },
+    "CWE-798": {
+      "owasp_category": "A07:2021 – Identification and Authentication Failures",
+      "mitre_attack": {
+        "technique_id": "T1552.001",
+        "technique_name": "Unsecured Credentials: Credentials In Files",
+        "tactic": "Credential Access"
+      },
+      "business_impact": "Hardcoded credentials or API keys in source control can be harvested to access accounts, databases, or paid APIs.",
+      "remediation": "Rotate the exposed credential immediately, store secrets in environment variables or a secret manager, and add pre-commit secret scanning.",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/798.html",
+        "https://owasp.org/Top10/A07_2021-Identification_and_Authentication_Failures/",
+        "https://attack.mitre.org/techniques/T1552/001/"
+      ]
+    },
+    "CWE-942": {
+      "owasp_category": "A05:2021 – Security Misconfiguration",
+      "mitre_attack": null,
+      "business_impact": "Allowing wildcard origins alongside credentials lets malicious websites read authenticated API responses.",
+      "remediation": "Restrict CORS allowed origins to explicit trusted domains and avoid '*' when credentials are enabled.",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/942.html",
+        "https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"
+      ]
+    },
+    "CWE-259": {
+      "owasp_category": "A07:2021 – Identification and Authentication Failures",
+      "mitre_attack": {
+        "technique_id": "T1552.001",
+        "technique_name": "Unsecured Credentials: Credentials In Files",
+        "tactic": "Credential Access"
+      },
+      "business_impact": "Hardcoded passwords committed to code expose authenticated services to anyone viewing the repository.",
+      "remediation": "Remove the hardcoded password, rotate it, and load credentials securely from environment or secret storage.",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/259.html",
+        "https://owasp.org/Top10/A07_2021-Identification_and_Authentication_Failures/"
+      ]
+    },
+    "CWE-703": {
+      "owasp_category": null,
+      "mitre_attack": null,
+      "business_impact": "Improper handling of exceptional conditions can mask runtime failures or leave code in unexpected states.",
+      "remediation": "Replace broad/bare assertions or ignored exceptions with explicit error handling and structured validation.",
+      "references": [
+        "https://cwe.mitre.org/data/definitions/703.html"
+      ]
+    }
+  },
+  "by_tool_rule": {
+    "gitleaks:aegis-aws-access-key-id": "CWE-798",
+    "gitleaks:aegis-github-token": "CWE-798",
+    "gitleaks:aegis-stripe-secret-key": "CWE-798",
+    "gitleaks:aegis-openai-style-key": "CWE-798",
+    "gitleaks:aegis-google-api-key": "CWE-798",
+    "gitleaks:aegis-slack-token": "CWE-798",
+    "gitleaks:aegis-private-key-header": "CWE-798",
+    "gitleaks:aegis-db-url-with-password": "CWE-798",
+    "gitleaks:aegis-generic-hardcoded-api-key": "CWE-798",
+    "bandit:B101": "CWE-703",
+    "bandit:B102": "CWE-95",
+    "bandit:B105": "CWE-259",
+    "bandit:B106": "CWE-259",
+    "bandit:B107": "CWE-259",
+    "bandit:B201": "CWE-489",
+    "bandit:B301": "CWE-502",
+    "bandit:B303": "CWE-327",
+    "bandit:B307": "CWE-95",
+    "bandit:B324": "CWE-327",
+    "bandit:B403": "CWE-502",
+    "bandit:B404": "CWE-78",
+    "bandit:B501": "CWE-295",
+    "bandit:B506": "CWE-502",
+    "bandit:B602": "CWE-78",
+    "bandit:B605": "CWE-78",
+    "bandit:B608": "CWE-89"
+  }
+}

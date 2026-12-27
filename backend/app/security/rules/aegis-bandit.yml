@@ -1,0 +1,13 @@
+# AEGIS M3-A Trusted Bandit Configuration (v1.0.0)
+# Passed explicitly with `-c` so audited repositories cannot override rules
+# via `.bandit`, `pyproject.toml`, or `setup.cfg`.
+
+exclude_dirs:
+  - ".git"
+  - "node_modules"
+  - ".next"
+  - "__pycache__"
+  - ".venv"
+  - "venv"
+  - "dist"
+  - "build"

@@ -9,6 +9,8 @@ from typing import Literal
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .analyzers.models import IsolationMode
+
 
 class Settings(BaseSettings):
     """Validated runtime settings loaded from environment variables / `.env`."""
@@ -28,7 +30,7 @@ class Settings(BaseSettings):
 
     # API metadata, CORS & rate limiting
     app_name: str = "AEGIS Backend API"
-    app_version: str = "0.2.1"
+    app_version: str = "0.3.0-m3a"
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1, le=65535)
     cors_origins: list[str] = Field(
@@ -58,6 +60,20 @@ class Settings(BaseSettings):
     max_pending_scans: int = Field(default=10, ge=0, le=200)
     reject_symlinks: bool = True
     reject_case_collisions: bool = True
+
+    # M3-A Security Agent & analyzer isolation settings
+    security_isolation_mode: IsolationMode = IsolationMode.RESTRICTED_FIXTURES_ONLY
+    allow_unisolated_local_fixtures: bool = False
+    analyzer_timeout_seconds: int = Field(default=60, ge=5, le=300)
+    analyzer_max_output_bytes: int = Field(
+        default=8 * 1024 * 1024, ge=65_536, le=64 * 1024 * 1024
+    )
+    pinned_bandit_version: str = "1.9.4"
+    pinned_gitleaks_version: str = "8.30.1"
+    pinned_semgrep_version: str = "1.190.0"
+    bandit_executable: str | None = None
+    gitleaks_executable: str | None = None
+    semgrep_executable: str | None = None
 
     @field_validator("cors_origins")
     @classmethod

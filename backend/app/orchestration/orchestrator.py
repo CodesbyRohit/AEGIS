@@ -8,7 +8,12 @@ import threading
 import uuid
 from datetime import datetime, timezone
 
-from ..agents.models import TERMINAL_AGENT_STATES, AgentExecutionState, AgentRunRecord
+from ..agents.models import (
+    TERMINAL_AGENT_STATES,
+    AgentContext,
+    AgentExecutionState,
+    AgentRunRecord,
+)
 from ..agents.registry import AgentRegistry
 from ..config import Settings
 from ..db.repositories import (
@@ -17,6 +22,7 @@ from ..db.repositories import (
     FindingRepository,
     ScanRepository,
 )
+from ..findings.models import AgentName
 from ..ingestion.git_cloner import GitCloner
 from ..ingestion.models import IngestionError
 from ..ingestion.url_validator import validate_github_repo_url
@@ -320,22 +326,179 @@ class ScanOrchestrator:
                     },
                 )
 
-                # Milestone M2: no analysis agents execute yet; future M3 agents will acquire
-                # concurrent read-only leases via `async with workspace.read_only_lease():`
-                await self._skip_non_terminal_agents(
-                    scan_id,
-                    "Analysis agents are not implemented in Milestone M2 (planned for Milestone M3). No checks executed.",
+                # Milestone M3-A: execute Security Agent if implemented and isolation permits
+                security_agent = self._agent_registry.get(AgentName.SECURITY)
+                block_reason = (
+                    security_agent.isolation_block_reason()
+                    if hasattr(security_agent, "isolation_block_reason")
+                    else None
                 )
+                if security_agent.implemented and block_reason is None:
+                    status = await self._transition_scan(scan_id, status, ScanStatus.ANALYZING)
+                    started_at = datetime.now(timezone.utc)
+                    assert_agent_transition(AgentExecutionState.PENDING, AgentExecutionState.RUNNING)
+                    await self._agent_runs.upsert(
+                        AgentRunRecord(
+                            scan_id=scan_id,
+                            agent=security_agent.name,
+                            display_name=security_agent.display_name,
+                            implemented=True,
+                            state=AgentExecutionState.RUNNING,
+                            summary="Running read-only security analyzers against ingested workspace.",
+                            started_at=started_at,
+                        )
+                    )
+                    await self._events.append(
+                        scan_id=scan_id,
+                        event_type="agent.started",
+                        agent=security_agent.name,
+                        message="Security Agent started read-only static analysis.",
+                    )
 
-                await self._events.append(
-                    scan_id=scan_id,
-                    event_type="scan.m2_ingestion_ready",
-                    message=(
-                        "Ingestion finished. Findings, trust score, and report remain unavailable "
-                        "until Milestone M3 analysis agents are implemented."
-                    ),
-                    payload={"trust_score_status": "unavailable", "report_status": "unavailable"},
-                )
+                    async with workspace.read_only_lease() as repo_dir:
+                        ctx = AgentContext(
+                            scan_id=scan_id,
+                            repo_url=repo_url,
+                            commit_sha=result.commit_sha,
+                            workspace_path=repo_dir,
+                            languages=result.languages,
+                            file_count=result.file_count,
+                            timeout_seconds=self._settings.analyzer_timeout_seconds,
+                            cancel_event=cancel_event,
+                        )
+                        sec_result = await security_agent.run(ctx)
+
+                    # Persist verified findings BEFORE workspace cleanup
+                    if sec_result.findings:
+                        await self._findings.insert_many(sec_result.findings)
+                        await self._events.append(
+                            scan_id=scan_id,
+                            event_type="agent.findings_persisted",
+                            agent=security_agent.name,
+                            message=(
+                                f"Persisted {len(sec_result.findings)} verified, redacted "
+                                "security finding(s) prior to workspace cleanup."
+                            ),
+                            payload={"count": len(sec_result.findings)},
+                        )
+
+                    for exec_rec in sec_result.analyzer_executions:
+                        await self._events.append(
+                            scan_id=scan_id,
+                            event_type="analyzer.finished",
+                            level="warning" if exec_rec.status.value in ("failed", "timed_out", "unavailable") else "info",
+                            agent=security_agent.name,
+                            message=(
+                                f"Analyzer '{exec_rec.tool}' finished with status '{exec_rec.status.value}' "
+                                f"({exec_rec.accepted_findings_count} accepted, {exec_rec.rejected_findings_count} rejected)."
+                            ),
+                            payload=exec_rec.model_dump(),
+                        )
+
+                    assert_agent_transition(AgentExecutionState.RUNNING, sec_result.state)
+                    await self._agent_runs.upsert(
+                        AgentRunRecord(
+                            scan_id=scan_id,
+                            agent=security_agent.name,
+                            display_name=security_agent.display_name,
+                            implemented=True,
+                            state=sec_result.state,
+                            summary=sec_result.summary,
+                            findings_count=len(sec_result.findings),
+                            checks_executed=sec_result.checks_executed,
+                            checks_passed=sec_result.checks_passed,
+                            supported_languages=sec_result.supported_languages,
+                            unsupported_languages=sec_result.unsupported_languages,
+                            analyzer_executions=sec_result.analyzer_executions,
+                            warnings=sec_result.warnings,
+                            error_code=sec_result.error_code,
+                            error_message=sec_result.error_message,
+                            started_at=started_at,
+                            completed_at=datetime.now(timezone.utc),
+                        )
+                    )
+                    await self._events.append(
+                        scan_id=scan_id,
+                        event_type=f"agent.{sec_result.state.value}",
+                        level="warning" if sec_result.state in (AgentExecutionState.PARTIALLY_COMPLETED, AgentExecutionState.FAILED, AgentExecutionState.SKIPPED) else "info",
+                        agent=security_agent.name,
+                        message=sec_result.summary,
+                        payload={
+                            "findings_count": len(sec_result.findings),
+                            "supported_languages": sec_result.supported_languages,
+                            "unsupported_languages": sec_result.unsupported_languages,
+                        },
+                    )
+
+                    # Other 3 agents remain honestly unimplemented in M3-A
+                    await self._skip_non_terminal_agents(
+                        scan_id,
+                        "Not implemented in Milestone M3-A (planned for subsequent milestones). No checks executed.",
+                    )
+
+                    if cancel_event.is_set():
+                        raise asyncio.CancelledError
+
+                    # Always PARTIALLY_COMPLETED (never COMPLETED) because 3 of 4 agents are unimplemented
+                    final_status = (
+                        ScanStatus.FAILED
+                        if sec_result.state == AgentExecutionState.FAILED
+                        else ScanStatus.PARTIALLY_COMPLETED
+                    )
+                    status = await self._transition_scan(
+                        scan_id,
+                        status,
+                        final_status,
+                        error_code=sec_result.error_code,
+                        error_message=sec_result.error_message,
+                        mark_completed=True,
+                    )
+                    await self._events.append(
+                        scan_id=scan_id,
+                        event_type="scan.m3a_finished",
+                        message=(
+                            "M3-A scan finished (Security Agent executed; 3 other agents remain unimplemented). "
+                            "Trust score and production readiness verdict remain unavailable."
+                        ),
+                        payload={
+                            "final_status": final_status.value,
+                            "trust_score_status": "unavailable",
+                            "report_status": "unavailable",
+                        },
+                    )
+                elif security_agent.implemented and block_reason is not None:
+                    await self._skip_non_terminal_agents(
+                        scan_id,
+                        f"Skipped safely: {block_reason}",
+                    )
+                    await self._events.append(
+                        scan_id=scan_id,
+                        event_type="scan.m3a_isolation_skipped",
+                        level="warning",
+                        message=(
+                            "Ingestion completed, but Security Agent was skipped because host lacks "
+                            "container/OS sandbox isolation. Other 3 agents remain unimplemented."
+                        ),
+                        payload={
+                            "trust_score_status": "unavailable",
+                            "report_status": "unavailable",
+                            "reason": block_reason,
+                        },
+                    )
+                else:
+                    await self._skip_non_terminal_agents(
+                        scan_id,
+                        "Analysis agents are not implemented in this registry configuration. No checks executed.",
+                    )
+                    await self._events.append(
+                        scan_id=scan_id,
+                        event_type="scan.m2_ingestion_ready",
+                        message=(
+                            "Ingestion finished. Findings, trust score, and report remain unavailable "
+                            "until analysis agents are enabled."
+                        ),
+                        payload={"trust_score_status": "unavailable", "report_status": "unavailable"},
+                    )
 
         except asyncio.CancelledError:
             cancel_event.set()

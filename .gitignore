@@ -35,6 +35,7 @@ __pycache__/
 venv/
 backend/.env
 backend/data/
+backend/.tools/
 *.db
 *.db-shm
 *.db-wal

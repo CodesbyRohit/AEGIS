@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from .agents.registry import build_default_m2_registry
+from .agents.registry import build_m3a_registry
 from .api.rate_limit import SlidingWindowRateLimiter
 from .api.routes import router as api_router
 from .config import Settings, get_settings
@@ -26,6 +26,7 @@ from .logging_config import configure_logging, sanitize_external_message
 from .orchestration.orchestrator import ScanOrchestrator
 from .reporting.service import ReportingService
 from .scoring.service import ScoringEngine
+from .security.agent import SecurityAgent
 from .workspace.manager import WorkspaceManager
 
 logger = logging.getLogger("aegis.main")
@@ -34,6 +35,7 @@ logger = logging.getLogger("aegis.main")
 def create_app(
     settings_override: Settings | None = None,
     cloner_override: GitCloner | None = None,
+    security_agent_override: SecurityAgent | None = None,
 ) -> FastAPI:
     """Create and configure a FastAPI application instance."""
     settings = settings_override or get_settings()
@@ -48,7 +50,8 @@ def create_app(
         agent_runs = AgentRunRepository(db)
         findings = FindingRepository(db)
         events = EventRepository(db)
-        agent_registry = build_default_m2_registry()
+        security_agent = security_agent_override or SecurityAgent(settings)
+        agent_registry = build_m3a_registry(security_agent)
         workspace_manager = WorkspaceManager(settings.temp_dir_base)
         cloner = cloner_override or GitCloner(settings)
         scoring = ScoringEngine()
@@ -90,7 +93,8 @@ def create_app(
             extra={
                 "env": settings.env,
                 "version": settings.app_version,
-                "milestone": "M2.1",
+                "milestone": "M3-A",
+                "security_isolation_mode": settings.security_isolation_mode.value,
                 "orphaned_scans_recovered": recovered_scans,
                 "orphaned_workspaces_removed": removed_ws,
             },

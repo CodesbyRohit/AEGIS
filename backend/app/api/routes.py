@@ -49,8 +49,9 @@ async def health(request: Request) -> HealthResponse:
         status="ok" if db_ok else "degraded",
         service=state.settings.app_name,
         version=state.settings.app_version,
-        milestone="M2.1",
+        milestone="M3-A",
         environment=state.settings.env,
+        security_isolation_mode=state.settings.security_isolation_mode.value,
         database_ok=db_ok,
         git_available=git_ok,
         active_scans=state.orchestrator.active_task_count,
@@ -212,7 +213,7 @@ async def get_scan_findings(
     note = (
         "Findings returned from executed analysis agents."
         if analysis_executed
-        else "No analysis agents have executed yet (M2/M2.1 implements safe ingestion only). Mock findings are never returned for real scans."
+        else "No analysis checks have executed for this scan yet (Security Agent may be skipped if host lacks container isolation). Mock findings are never returned for real scans."
     )
 
     return FindingsListResponse(
