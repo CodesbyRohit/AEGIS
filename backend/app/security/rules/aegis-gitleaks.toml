@@ -1,0 +1,68 @@
+# Trusted, pinned local Gitleaks rules for AEGIS M3-A (v1.0.0).
+# Never reads or merges untrusted repository `.gitleaks.toml` configs.
+# Designed strictly for read-only static scanning with secret redaction.
+
+title = "AEGIS M3-A Trusted Secret Detection Rules v1.0.0"
+
+[[rules]]
+id = "aegis-aws-access-key-id"
+description = "AWS Access Key ID detected"
+regex = '''\b((?:AKIA|ASIA)[0-9A-Z]{16})\b'''
+secretGroup = 1
+keywords = ["AKIA", "ASIA"]
+
+[[rules]]
+id = "aegis-github-token"
+description = "GitHub personal/app access token detected"
+regex = '''\b((?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{22,}))\b'''
+secretGroup = 1
+keywords = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"]
+
+[[rules]]
+id = "aegis-stripe-secret-key"
+description = "Stripe live/test secret API key detected"
+regex = '''\b((?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,})\b'''
+secretGroup = 1
+keywords = ["sk_live_", "sk_test_", "rk_live_", "rk_test_"]
+
+[[rules]]
+id = "aegis-openai-style-key"
+description = "OpenAI-style secret API key detected"
+regex = '''\b(sk-(?:proj-)?[A-Za-z0-9_-]{20,})\b'''
+secretGroup = 1
+keywords = ["sk-"]
+
+[[rules]]
+id = "aegis-google-api-key"
+description = "Google Cloud / Maps API key detected"
+regex = '''\b(AIza[0-9A-Za-z\-_]{35})\b'''
+secretGroup = 1
+keywords = ["AIza"]
+
+[[rules]]
+id = "aegis-slack-token"
+description = "Slack API token detected"
+regex = '''\b(xox[baprs]-[0-9A-Za-z\-]{16,})\b'''
+secretGroup = 1
+keywords = ["xoxb-", "xoxa-", "xoxp-", "xoxr-", "xoxs-"]
+
+[[rules]]
+id = "aegis-private-key-header"
+description = "Embedded private cryptographic key detected"
+regex = '''(-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----)'''
+secretGroup = 1
+keywords = ["BEGIN", "PRIVATE KEY"]
+
+[[rules]]
+id = "aegis-db-url-with-password"
+description = "Database connection string containing embedded password"
+regex = '''\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis)://[^:\s/'"]+:([^@\s/'"]{6,})@[^/\s'"]+'''
+secretGroup = 1
+keywords = ["postgres://", "postgresql://", "mysql://", "mongodb://", "mongodb+srv://", "redis://"]
+
+[[rules]]
+id = "aegis-generic-hardcoded-api-key"
+description = "Potential hardcoded API key or client secret literal"
+regex = '''(?i)(?:api[_-]?key|client[_-]?secret|jwt[_-]?secret|auth[_-]?secret)\s*[:=]\s*['"]([A-Za-z0-9_\-./+=]{16,})['"]'''
+secretGroup = 1
+keywords = ["api_key", "api-key", "apikey", "client_secret", "jwt_secret", "auth_secret"]

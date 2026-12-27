@@ -1,0 +1,306 @@
+# AEGIS M3-A Trusted Local Semgrep Rules (v1.0.0)
+# Covers Python, JavaScript, and TypeScript with zero remote downloads
+# and zero reliance on untrusted repository configurations.
+
+rules:
+  # --- SQL Injection ---
+  - id: aegis.python.sqli-formatted-query
+    languages: [python]
+    severity: ERROR
+    message: Potential SQL injection via string formatting or concatenation inside query execution.
+    patterns:
+      - pattern-either:
+          - pattern: $CUR.execute(f"...")
+          - pattern: $CUR.execute(f'...')
+          - pattern: $CUR.execute("..." % $VAR)
+          - pattern: $CUR.execute("...".format(...))
+          - pattern: $CUR.execute($A + $B)
+    metadata:
+      cwe: CWE-89
+      owasp: "A03:2021 – Injection"
+      confidence: high
+      nature: potential
+
+  - id: aegis.js.sqli-template-query
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Potential SQL injection via interpolated template literal or concatenation in database query.
+    patterns:
+      - pattern-either:
+          - pattern: $DB.query(`...${$X}...`)
+          - pattern: $DB.execute(`...${$X}...`)
+          - pattern: $DB.raw(`...${$X}...`)
+          - pattern: $DB.query("SELECT " + $X)
+          - pattern: $DB.execute("SELECT " + $X)
+    metadata:
+      cwe: CWE-89
+      owasp: "A03:2021 – Injection"
+      confidence: high
+      nature: potential
+
+  # --- Command Injection ---
+  - id: aegis.python.command-injection
+    languages: [python]
+    severity: ERROR
+    message: Unsafe shell command execution using user-controlled or formatted input.
+    patterns:
+      - pattern-either:
+          - pattern: os.system($CMD)
+          - pattern: os.popen($CMD)
+          - pattern: subprocess.run(..., shell=True, ...)
+          - pattern: subprocess.Popen(..., shell=True, ...)
+          - pattern: subprocess.call(..., shell=True, ...)
+          - pattern: subprocess.check_output(..., shell=True, ...)
+    metadata:
+      cwe: CWE-78
+      owasp: "A03:2021 – Injection"
+      confidence: high
+      nature: potential
+
+  - id: aegis.js.command-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Unsafe OS command execution via child_process.exec/execSync with dynamic input.
+    patterns:
+      - pattern-either:
+          - pattern: exec(`...${$X}...`, ...)
+          - pattern: execSync(`...${$X}...`, ...)
+          - pattern: child_process.exec($A + $B, ...)
+          - pattern: child_process.execSync($A + $B, ...)
+          - pattern: $CP.exec(`...${$X}...`, ...)
+          - pattern: $CP.execSync(`...${$X}...`, ...)
+    metadata:
+      cwe: CWE-78
+      owasp: "A03:2021 – Injection"
+      confidence: high
+      nature: potential
+
+  # --- Cross-Site Scripting (XSS) ---
+  - id: aegis.js.react-dangerously-set-inner-html
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Potential XSS via React dangerouslySetInnerHTML without verified sanitization.
+    pattern: '<$TAG dangerouslySetInnerHTML={{__html: $EXPR}} ... />'
+    metadata:
+      cwe: CWE-79
+      owasp: "A03:2021 – Injection"
+      confidence: medium
+      nature: potential
+
+  - id: aegis.js.dom-innerhtml-xss
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Direct DOM HTML injection via innerHTML or document.write may enable XSS.
+    patterns:
+      - pattern-either:
+          - pattern: $EL.innerHTML = $VAL
+          - pattern: document.write($VAL)
+    metadata:
+      cwe: CWE-79
+      owasp: "A03:2021 – Injection"
+      confidence: medium
+      nature: potential
+
+  # --- Dynamic Code Execution ---
+  - id: aegis.python.eval-exec
+    languages: [python]
+    severity: ERROR
+    message: Dynamic code execution via eval() or exec() risks arbitrary code execution.
+    patterns:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: exec(...)
+    metadata:
+      cwe: CWE-95
+      owasp: "A03:2021 – Injection"
+      confidence: high
+      nature: confirmed
+
+  - id: aegis.js.eval-function
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Dynamic code execution via eval() or new Function() risks arbitrary code execution.
+    patterns:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: new Function(...)
+    metadata:
+      cwe: CWE-95
+      owasp: "A03:2021 – Injection"
+      confidence: high
+      nature: confirmed
+
+  # --- Insecure Cryptography & Weak Password Hashing ---
+  - id: aegis.python.weak-hash
+    languages: [python]
+    severity: WARNING
+    message: Weak cryptographic hash algorithm (MD5 or SHA-1) used; unsuitable for passwords or integrity guarantees.
+    patterns:
+      - pattern-either:
+          - pattern: hashlib.md5(...)
+          - pattern: hashlib.sha1(...)
+    metadata:
+      cwe: CWE-327
+      owasp: "A02:2021 – Cryptographic Failures"
+      confidence: high
+      nature: confirmed
+
+  - id: aegis.js.weak-hash
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Weak cryptographic hash algorithm (MD5 or SHA-1) detected via Node crypto.createHash.
+    patterns:
+      - pattern-either:
+          - pattern: $CRYPTO.createHash("md5")
+          - pattern: $CRYPTO.createHash("sha1")
+          - pattern: createHash("md5")
+          - pattern: createHash("sha1")
+    metadata:
+      cwe: CWE-327
+      owasp: "A02:2021 – Cryptographic Failures"
+      confidence: high
+      nature: confirmed
+
+  # --- Unsafe Deserialization ---
+  - id: aegis.python.unsafe-deserialization
+    languages: [python]
+    severity: ERROR
+    message: Unsafe deserialization (pickle.loads / yaml.load without SafeLoader) may allow arbitrary code execution.
+    patterns:
+      - pattern-either:
+          - pattern: pickle.loads(...)
+          - pattern: pickle.load(...)
+          - pattern: yaml.load($DATA)
+          - pattern: yaml.load($DATA, Loader=yaml.Loader)
+          - pattern: yaml.load($DATA, Loader=yaml.UnsafeLoader)
+    metadata:
+      cwe: CWE-502
+      owasp: "A08:2021 – Software and Data Integrity Failures"
+      confidence: high
+      nature: confirmed
+
+  # --- Path Traversal ---
+  - id: aegis.js.path-traversal-readfile
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: File system read/send using dynamically joined or concatenated path risks path traversal.
+    patterns:
+      - pattern-either:
+          - pattern: $FS.readFile($BASE + $INPUT, ...)
+          - pattern: $FS.readFileSync($BASE + $INPUT, ...)
+          - pattern: $RES.sendFile($BASE + $INPUT, ...)
+    metadata:
+      cwe: CWE-22
+      owasp: "A01:2021 – Broken Access Control"
+      confidence: medium
+      nature: potential
+
+  # --- Insecure TLS ---
+  - id: aegis.python.tls-verify-disabled
+    languages: [python]
+    severity: ERROR
+    message: TLS certificate verification is disabled, enabling man-in-the-middle interception.
+    patterns:
+      - pattern-either:
+          - pattern: requests.$METHOD(..., verify=False, ...)
+          - pattern: httpx.$METHOD(..., verify=False, ...)
+          - pattern: ssl._create_unverified_context()
+    metadata:
+      cwe: CWE-295
+      owasp: "A02:2021 – Cryptographic Failures"
+      confidence: high
+      nature: confirmed
+
+  - id: aegis.js.tls-reject-unauthorized-false
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: TLS certificate validation disabled via rejectUnauthorized set to false.
+    pattern: "{..., rejectUnauthorized: false, ...}"
+    metadata:
+      cwe: CWE-295
+      owasp: "A02:2021 – Cryptographic Failures"
+      confidence: high
+      nature: confirmed
+
+  # --- Debug Exposure ---
+  - id: aegis.python.debug-mode-enabled
+    languages: [python]
+    severity: WARNING
+    message: Debug mode enabled in server startup call; may expose interactive tracebacks or RCE consoles.
+    pattern: $APP.run(..., debug=True, ...)
+    metadata:
+      cwe: CWE-489
+      owasp: "A05:2021 – Security Misconfiguration"
+      confidence: high
+      nature: confirmed
+
+  # --- Weak Auth / JWT ---
+  - id: aegis.js.jwt-hardcoded-or-weak-verify
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Potential authentication weakness in JWT handling (fallback literal secret or unsigned algorithm).
+    patterns:
+      - pattern-either:
+          - pattern: jwt.sign($PAYLOAD, "...", ...)
+          - pattern: jwt.verify($TOKEN, "...", ...)
+          - pattern: 'jwt.verify($TOKEN, $SECRET, {..., algorithms: ["none"], ...})'
+          - pattern: const $S = process.env.JWT_SECRET || "..."
+    metadata:
+      cwe: CWE-347
+      owasp: "A07:2021 – Identification and Authentication Failures"
+      confidence: medium
+      nature: potential
+
+  # --- Unsafe CORS ---
+  - id: aegis.js.cors-wildcard-credentials
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Overly permissive CORS configuration allowing wildcard origins with credentials enabled.
+    pattern: 'cors({..., origin: "*", credentials: true, ...})'
+    metadata:
+      cwe: CWE-942
+      owasp: "A05:2021 – Security Misconfiguration"
+      confidence: high
+      nature: confirmed
+
+  - id: aegis.python.cors-wildcard-credentials
+    languages: [python]
+    severity: WARNING
+    message: Overly permissive CORS configuration allowing wildcard origins with credentials enabled.
+    pattern: '$APP.add_middleware(CORSMiddleware, ..., allow_origins=["*"], ..., allow_credentials=True, ...)'
+    metadata:
+      cwe: CWE-942
+      owasp: "A05:2021 – Security Misconfiguration"
+      confidence: high
+      nature: confirmed
+
+  # --- Hardcoded Credentials (non-secret-token passwords) ---
+  - id: aegis.python.hardcoded-password-assignment
+    languages: [python]
+    severity: WARNING
+    message: Hardcoded password literal assigned in source code.
+    patterns:
+      - pattern: $VAR = "..."
+      - metavariable-regex:
+          metavariable: $VAR
+          regex: (?i).*(password|passwd|db_pass).*
+    metadata:
+      cwe: CWE-798
+      owasp: "A07:2021 – Identification and Authentication Failures"
+      confidence: medium
+      nature: potential
+
+  - id: aegis.js.hardcoded-password-assignment
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Hardcoded password literal assigned in source code.
+    patterns:
+      - pattern: const $VAR = "..."
+      - metavariable-regex:
+          metavariable: $VAR
+          regex: (?i).*(password|passwd|dbPass|db_pass).*
+    metadata:
+      cwe: CWE-798
+      owasp: "A07:2021 – Identification and Authentication Failures"
+      confidence: medium
+      nature: potential
