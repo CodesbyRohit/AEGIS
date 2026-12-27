@@ -12,6 +12,7 @@ class IngestionErrorCode(str, Enum):
     UNSUPPORTED_PROTOCOL = "UNSUPPORTED_PROTOCOL"
     UNSUPPORTED_HOST = "UNSUPPORTED_HOST"
     CREDENTIALS_NOT_ALLOWED = "CREDENTIALS_NOT_ALLOWED"
+    REDIRECT_REJECTED = "REDIRECT_REJECTED"
     REPO_INACCESSIBLE = "REPO_INACCESSIBLE"
     REPO_NOT_FOUND = "REPO_NOT_FOUND"
     EMPTY_REPOSITORY = "EMPTY_REPOSITORY"
@@ -20,8 +21,11 @@ class IngestionErrorCode(str, Enum):
     REPO_TOO_LARGE = "REPO_TOO_LARGE"
     FILE_TOO_LARGE = "FILE_TOO_LARGE"
     TOO_MANY_FILES = "TOO_MANY_FILES"
+    OUTPUT_TOO_LARGE = "OUTPUT_TOO_LARGE"
     UNSAFE_PATH = "UNSAFE_PATH"
+    PATH_COLLISION = "PATH_COLLISION"
     UNSAFE_SYMLINK = "UNSAFE_SYMLINK"
+    SCAN_CANCELLED = "SCAN_CANCELLED"
     INVALID_COMMIT_SHA = "INVALID_COMMIT_SHA"
     GIT_UNAVAILABLE = "GIT_UNAVAILABLE"
     GIT_ERROR = "GIT_ERROR"
@@ -70,7 +74,7 @@ class LanguageStat(BaseModel):
 
 
 class IngestionResult(BaseModel):
-    """Metadata captured from a safely ingested repository (temp clone already cleaned up)."""
+    """Metadata captured from a safely ingested repository."""
 
     model_config = ConfigDict(frozen=True)
 

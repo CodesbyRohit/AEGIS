@@ -1,9 +1,11 @@
-"""Path traversal, symlink, file-count, and size enforcement helpers."""
+"""Path traversal, collision, symlink/reparse, file-count, and size safety guards."""
 
 from __future__ import annotations
 
 import os
 import re
+import stat
+import unicodedata
 from pathlib import Path, PurePosixPath
 
 from .models import IngestionError, IngestionErrorCode
@@ -19,10 +21,23 @@ _WINDOWS_RESERVED_NAMES = frozenset(
     }
 )
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+_REPARSE_ATTR = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
+
+
+def is_symlink_or_reparse_point(path: Path) -> bool:
+    """Detect POSIX symlinks as well as Windows NTFS junctions/reparse points."""
+    try:
+        if path.is_symlink():
+            return True
+        st = path.lstat()
+        attrs = getattr(st, "st_file_attributes", 0)
+        return bool(attrs & _REPARSE_ATTR)
+    except OSError:
+        return False
 
 
 def validate_relative_repo_path(rel_path: str) -> str:
-    """Validate that a Git tree entry path is strictly relative and traversal-free."""
+    """Validate that a Git tree entry path is strictly relative, safe on Linux & Windows."""
     if not rel_path or "\x00" in rel_path:
         raise IngestionError(
             IngestionErrorCode.UNSAFE_PATH,
@@ -49,6 +64,24 @@ def validate_relative_repo_path(rel_path: str) -> str:
             raise IngestionError(
                 IngestionErrorCode.UNSAFE_PATH,
                 f"Repository path contains unsafe traversal segment: '{rel_path}'.",
+                http_status=422,
+            )
+        if raw_seg.lower() == ".git":
+            raise IngestionError(
+                IngestionErrorCode.UNSAFE_PATH,
+                f"Repository path targets reserved '.git' metadata directory: '{rel_path}'.",
+                http_status=422,
+            )
+        if ":" in raw_seg:
+            raise IngestionError(
+                IngestionErrorCode.UNSAFE_PATH,
+                f"Repository path contains disallowed ':' character (ADS risk): '{rel_path}'.",
+                http_status=422,
+            )
+        if raw_seg.endswith(".") or raw_seg.endswith(" "):
+            raise IngestionError(
+                IngestionErrorCode.UNSAFE_PATH,
+                f"Repository path segment has trailing dot or space: '{rel_path}'.",
                 http_status=422,
             )
 
@@ -78,6 +111,19 @@ def validate_relative_repo_path(rel_path: str) -> str:
     return posix.as_posix()
 
 
+def detect_case_collisions(paths: list[str]) -> list[tuple[str, str]]:
+    """Detect Unicode-NFC case-insensitive path collisions (critical on Windows/macOS)."""
+    seen: dict[str, str] = {}
+    collisions: list[tuple[str, str]] = []
+    for path in paths:
+        canonical = unicodedata.normalize("NFC", path).casefold()
+        if canonical in seen:
+            collisions.append((seen[canonical], path))
+        else:
+            seen[canonical] = path
+    return collisions
+
+
 def verify_checked_out_workspace(
     repo_root: Path,
     *,
@@ -85,11 +131,9 @@ def verify_checked_out_workspace(
     max_total_bytes: int,
     max_single_file_bytes: int,
     reject_symlinks: bool = True,
+    reject_case_collisions: bool = True,
 ) -> tuple[list[tuple[str, int]], int]:
-    """Walk the checked-out repository (excluding `.git/`) enforcing safety limits.
-
-    Returns `(files, total_bytes)` where `files` is a list of `(relative_posix_path, size)`.
-    """
+    """Walk checked-out repository (excluding `.git/`) enforcing all filesystem guards."""
     resolved_root = repo_root.resolve()
     files: list[tuple[str, int]] = []
     total_bytes = 0
@@ -97,18 +141,16 @@ def verify_checked_out_workspace(
     for current_dir, dirnames, filenames in os.walk(resolved_root, followlinks=False):
         current_path = Path(current_dir)
 
-        # Never descend into .git metadata directory during working-tree verification
         if current_path == resolved_root and ".git" in dirnames:
             dirnames.remove(".git")
 
-        # Inspect subdirectories for symlinks before descending
         for dname in list(dirnames):
             dpath = current_path / dname
-            if dpath.is_symlink():
+            if is_symlink_or_reparse_point(dpath):
                 if reject_symlinks:
                     raise IngestionError(
                         IngestionErrorCode.UNSAFE_SYMLINK,
-                        f"Repository contains a symlink directory: '{dpath.relative_to(resolved_root)}'.",
+                        f"Repository contains a symlink or reparse directory: '{dpath.relative_to(resolved_root).as_posix()}'.",
                         http_status=422,
                     )
                 dirnames.remove(dname)
@@ -120,7 +162,7 @@ def verify_checked_out_workspace(
             except ValueError as exc:
                 raise IngestionError(
                     IngestionErrorCode.UNSAFE_PATH,
-                    f"Directory resolves outside workspace root: '{dname}'.",
+                    "Directory resolves outside workspace root.",
                     http_status=422,
                 ) from exc
 
@@ -129,11 +171,11 @@ def verify_checked_out_workspace(
             rel_posix = fpath.relative_to(resolved_root).as_posix()
             validate_relative_repo_path(rel_posix)
 
-            if fpath.is_symlink():
+            if is_symlink_or_reparse_point(fpath):
                 if reject_symlinks:
                     raise IngestionError(
                         IngestionErrorCode.UNSAFE_SYMLINK,
-                        f"Repository contains a symlink file: '{rel_posix}'.",
+                        f"Repository contains a symlink or reparse file: '{rel_posix}'.",
                         http_status=422,
                     )
                 continue
@@ -176,20 +218,33 @@ def verify_checked_out_workspace(
                     details={"limit_bytes": max_total_bytes, "observed_bytes": total_bytes},
                 )
 
+    if reject_case_collisions:
+        collisions = detect_case_collisions([p for p, _ in files])
+        if collisions:
+            first, second = collisions[0]
+            raise IngestionError(
+                IngestionErrorCode.PATH_COLLISION,
+                f"Repository contains case-insensitive path collision: '{first}' vs '{second}'.",
+                http_status=422,
+            )
+
     return files, total_bytes
 
 
 def directory_size_bytes(path: Path) -> int:
-    """Compute total byte size of a directory without following symlinks."""
+    """Compute total byte size of a directory without following symlinks/reparse points."""
     total = 0
     if not path.exists():
         return 0
-    for current_dir, _dirnames, filenames in os.walk(path, followlinks=False):
+    for current_dir, dirnames, filenames in os.walk(path, followlinks=False):
         current_path = Path(current_dir)
+        for dname in list(dirnames):
+            if is_symlink_or_reparse_point(current_path / dname):
+                dirnames.remove(dname)
         for fname in filenames:
             fpath = current_path / fname
             try:
-                if not fpath.is_symlink():
+                if not is_symlink_or_reparse_point(fpath):
                     total += fpath.lstat().st_size
             except OSError:
                 continue

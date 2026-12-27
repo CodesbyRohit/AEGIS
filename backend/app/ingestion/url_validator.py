@@ -28,9 +28,9 @@ def validate_github_repo_url(raw_url: str) -> ValidatedRepoUrl:
     Rejects:
     - non-HTTPS protocols (`http://`, `ssh://`, `git://`, `file://`, `git@github.com:...`)
     - embedded credentials (`user:pass@github.com`)
-    - non-`github.com` hosts, subdomains, IP literals, and non-443 ports
-    - query strings, fragments, whitespace, control characters, backslashes, or traversal
-    - missing or extra path segments (must match `/<owner>/<repo>[.git][/]`)
+    - non-`github.com` hosts, subdomains, trailing-dot hosts, IP literals, non-443 ports
+    - query strings, fragments, whitespace, control chars, backslashes, percent encoding
+    - doubled slashes (`//`), traversal (`..`), extra path segments, or double `.git.git`
     """
     if not isinstance(raw_url, str):
         raise IngestionError(
@@ -109,7 +109,16 @@ def validate_github_repo_url(raw_url: str) -> ValidatedRepoUrl:
     if hostname != "github.com":
         raise IngestionError(
             IngestionErrorCode.UNSUPPORTED_HOST,
-            "Only public repositories hosted on github.com are supported in Milestone M2.",
+            "Only public repositories hosted on github.com are supported.",
+            http_status=422,
+        )
+
+    # Reject explicit trailing dot in authority (e.g. https://github.com./owner/repo)
+    raw_host = parsed.netloc.split(":", 1)[0].lower()
+    if raw_host != "github.com":
+        raise IngestionError(
+            IngestionErrorCode.UNSUPPORTED_HOST,
+            "Repository host must match exact domain 'github.com'.",
             http_status=422,
         )
 
@@ -127,7 +136,6 @@ def validate_github_repo_url(raw_url: str) -> ValidatedRepoUrl:
             http_status=422,
         )
 
-    decoded_path = unquote(parsed.path)
     if "%" in parsed.path:
         raise IngestionError(
             IngestionErrorCode.INVALID_URL,
@@ -135,6 +143,14 @@ def validate_github_repo_url(raw_url: str) -> ValidatedRepoUrl:
             http_status=422,
         )
 
+    if "//" in parsed.path:
+        raise IngestionError(
+            IngestionErrorCode.INVALID_URL,
+            "Repository URL path must not contain consecutive slashes.",
+            http_status=422,
+        )
+
+    decoded_path = unquote(parsed.path)
     if "\\" in decoded_path or ".." in decoded_path.split("/"):
         raise IngestionError(
             IngestionErrorCode.UNSAFE_PATH,
@@ -142,8 +158,9 @@ def validate_github_repo_url(raw_url: str) -> ValidatedRepoUrl:
             http_status=422,
         )
 
-    segments = [seg for seg in parsed.path.split("/") if seg]
-    if len(segments) != 2:
+    stripped_path = parsed.path[:-1] if parsed.path.endswith("/") else parsed.path
+    segments = stripped_path.lstrip("/").split("/") if stripped_path.lstrip("/") else []
+    if len(segments) != 2 or not all(segments):
         raise IngestionError(
             IngestionErrorCode.INVALID_URL,
             "Repository URL must contain exactly two path segments: /<owner>/<repo>.",
@@ -165,6 +182,7 @@ def validate_github_repo_url(raw_url: str) -> ValidatedRepoUrl:
         or repo in {".", ".."}
         or ".." in repo
         or repo.endswith(".")
+        or repo.lower().endswith(".git")
         or not _REPO_RE.match(repo)
     ):
         raise IngestionError(
